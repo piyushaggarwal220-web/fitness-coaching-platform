@@ -704,6 +704,7 @@ function buildTrainingPreferencesSection(profile: OnboardingProfile): string {
     `- Available training days: ${(training?.availableDays ?? []).filter(Boolean).length > 0 ? (training?.availableDays ?? []).filter(Boolean).join(', ') : 'Not provided'}`,
     `- Session duration: ${training?.durationMinutes ? `${training.durationMinutes} min` : 'Not provided'}`,
     `- Preferred workout time: ${training?.preferredTime ? getOnboardingLabel('preferred_workout_time', training.preferredTime) : 'Not provided'}`,
+    `- Extra cardio time: ${training?.cardioTime ? getOnboardingLabel('cardio_time', training.cardioTime) : 'Not provided'}`,
     `- Available equipment: ${equipment.length > 0 ? equipment.join(', ') : location === 'gym' ? 'Full commercial gym' : 'None / bodyweight only'}`,
     `- Squats: ${training?.canSquat ? getOnboardingLabel('can_squat', training.canSquat) : 'Not provided'}`,
     `- Push-ups: ${training?.canPushup ? getOnboardingLabel('can_pushup', training.canPushup) : 'Not provided'}`,

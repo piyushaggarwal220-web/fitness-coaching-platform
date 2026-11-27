@@ -4,6 +4,7 @@ import {
   extractStepCount,
   formatStepsOnlyCardio,
 } from '@/lib/ai/cardio-steps'
+import { buildCardioPlanText, cardioTierFromSource, tierKeepsSteps } from '@/lib/ai/cardio-tiers'
 import { encodePlanMeta, parsePlanMeta, stripPlanMeta } from '@/lib/plan-metadata'
 
 export const SLEEP_WATER_HEADER = 'Sleep and water'
@@ -11,6 +12,9 @@ export const SLEEP_WATER_HEADER = 'Sleep and water'
 export type LifestyleGuidanceProfile = {
   sleep_duration?: string | null
   onboarding_data?: {
+    training?: {
+      cardioTime?: string | null
+    } | null
     lifestyle?: {
       dailySteps?: string | null
       waterIntake?: string | null
@@ -114,8 +118,15 @@ export function applyLifestyleGuidance(
 } {
   const habit = profile.onboarding_data?.lifestyle?.dailySteps
   const existingSteps = extractStepCount(plan.cardio_plan)
-  const addedSteps = existingSteps == null
-  const cardio_plan = formatStepsOnlyCardio(existingSteps ?? defaultDailyStepTarget(habit))
+  const tier = cardioTierFromSource(profile)
+  // Clients who answered the cardio-time question keep their elevated cardio lines on publish.
+  const addedSteps = (tier == null || tierKeepsSteps(tier)) && existingSteps == null
+  const cardio_plan = tier
+    ? buildCardioPlanText(
+        tier,
+        tierKeepsSteps(tier) ? (existingSteps ?? defaultDailyStepTarget(habit)) : null
+      )
+    : formatStepsOnlyCardio(existingSteps ?? defaultDailyStepTarget(habit))
 
   const beforeNotes = plan.coach_notes ?? ''
   const coach_notes = withSleepWaterGuidance(beforeNotes, profile)

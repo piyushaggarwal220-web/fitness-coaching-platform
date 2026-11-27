@@ -64,7 +64,7 @@ async function generateRemakeSection(
 
   if (actionId === 'initial_diet') return generatedDietFormData(result.generatedPlan, profile.id)
   if (actionId === 'initial_workout') return generatedWorkoutFormData(result.generatedPlan, profile.id)
-  if (actionId === 'initial_cardio') return generatedCardioFormData(result.generatedPlan, profile.id)
+  if (actionId === 'initial_cardio') return generatedCardioFormData(result.generatedPlan, profile.id, null, profile)
   return generatedSupplementFormData(result.generatedPlan, profile.id)
 }
 

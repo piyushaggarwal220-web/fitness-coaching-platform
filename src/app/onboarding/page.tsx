@@ -81,6 +81,7 @@ import {
   WHEY_OPTIONS,
   WORKOUT_DURATION_OPTIONS,
   WORKOUT_TIME_OPTIONS,
+  CARDIO_TIME_OPTIONS,
   ONBOARDING_SPLIT_PREFERENCE_OPTIONS,
   WORKOUT_INTENSITY_OPTIONS,
   WORKOUT_VOLUME_OPTIONS,
@@ -1268,6 +1269,13 @@ function renderStep(
           </Field>
           <Field label="Preferred workout time" required>
             <ChipGroup options={WORKOUT_TIME_OPTIONS} value={form.preferred_workout_time} onChange={(v) => update({ preferred_workout_time: v })} />
+          </Field>
+          <Field
+            label="How much time can you give to extra cardio?"
+            hint="Extra cardio is on top of your strength training and daily steps. Pick what you can keep up every week, not your best week."
+            required
+          >
+            <ChipGroup options={CARDIO_TIME_OPTIONS} value={form.cardio_time} onChange={(v) => update({ cardio_time: v })} />
           </Field>
           <Field
             label="How hard should each set feel?"

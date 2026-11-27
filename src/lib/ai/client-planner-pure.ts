@@ -1,4 +1,5 @@
 import { extractStepCount } from '@/lib/ai/cardio-steps'
+import { hasElevatedCardioLine } from '@/lib/ai/cardio-tiers'
 import { assessDietFollowsRequest } from '@/lib/ai/diet-update-check'
 import { extractPlanDayLabels } from '@/lib/ai/plan-completeness'
 import { assessWorkoutStructure } from '@/lib/ai/workout-structure'
@@ -304,8 +305,12 @@ export function crosscheckPlannerSections(input: {
     }
     errors.push(...assessWorkoutStructure(input.workout, input.previousWorkout, input.instruction))
   }
-  if (input.changed.includes('cardio') && extractStepCount(input.cardio) == null) {
-    errors.push('Cardio plan must be a daily step count, such as 8000 steps.')
+  if (
+    input.changed.includes('cardio') &&
+    extractStepCount(input.cardio) == null &&
+    !hasElevatedCardioLine(input.cardio)
+  ) {
+    errors.push('Cardio plan must be a daily step count, such as 8000 steps, or an elevated cardio line.')
   }
   if (input.changed.includes('supplements') && !clearedSectionOk(input.supplements, input.instruction)) {
     errors.push('Supplement plan came back empty.')

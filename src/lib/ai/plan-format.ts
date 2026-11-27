@@ -1,4 +1,5 @@
 import type { GeneratedPlan } from '@/lib/ai/generate-plan'
+import { applyCardioTierToText, type CardioTierSource } from '@/lib/ai/cardio-tiers'
 import { normalizeCardioPlanToSteps } from '@/lib/ai/cardio-steps'
 import { syncStoredDietText } from '@/lib/ai/nutrition-macro-sync'
 import { stripClientWeekHandoffLanguage } from '@/lib/ai/plan-prose-guards'
@@ -294,7 +295,8 @@ export function generatedWorkoutFormData(generated: GeneratedPlan, clientId: str
 export function generatedCardioFormData(
   generated: GeneratedPlan,
   clientId: string,
-  fallbackCardio?: string | null
+  fallbackCardio?: string | null,
+  tierSource?: CardioTierSource
 ): PlanFormData {
   const full = generatedPlanToFormData(generated, clientId, {
     title: 'Cardio Plan (Draft)',
@@ -302,6 +304,7 @@ export function generatedCardioFormData(
   })
   return {
     ...full,
+    cardio_plan: applyCardioTierToText(tierSource, full.cardio_plan),
     workout_plan: '',
     nutrition_plan: '',
     supplement_plan: '',

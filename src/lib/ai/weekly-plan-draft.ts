@@ -572,7 +572,8 @@ export async function generateWeeklyPlanDraft(input: {
       cardioForm = generatedCardioFormData(
         cardioResult.generatedPlan,
         input.clientId,
-        active?.cardio_plan
+        active?.cardio_plan,
+        profileTyped
       )
     } catch {
       // Keep existing cardio if the dedicated step fails.

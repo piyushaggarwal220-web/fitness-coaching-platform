@@ -472,7 +472,7 @@ export async function processInitialPlanGeneration(jobId: string): Promise<void>
       const cardioResult = await runOptionalSection('initial_cardio')
       const supplementResult = await runOptionalSection('initial_supplements')
       const cardio = cardioResult
-        ? generatedCardioFormData(cardioResult.generatedPlan, profile.id)
+        ? generatedCardioFormData(cardioResult.generatedPlan, profile.id, null, profile)
         : null
       const supplements = supplementResult
         ? generatedSupplementFormData(supplementResult.generatedPlan, profile.id)

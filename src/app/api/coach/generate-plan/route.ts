@@ -380,7 +380,12 @@ export async function POST(request: Request) {
         formData = workout
       }
     } else if (actionId === 'initial_cardio' || actionId === 'review_update_cardio') {
-      const cardio = generatedCardioFormData(result.generatedPlan, clientId, activePlan?.cardio_plan)
+      const cardio = generatedCardioFormData(
+        result.generatedPlan,
+        clientId,
+        activePlan?.cardio_plan,
+        profile as OnboardingProfile
+      )
       if (activePlan && actionId === 'review_update_cardio') {
         const active = planToForm(activePlan)
         formData = mergePlanForms(active, {

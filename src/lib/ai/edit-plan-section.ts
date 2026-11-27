@@ -1,4 +1,5 @@
 import { ClaudeResponseError } from '@/lib/ai/anthropic'
+import { applyCardioTierToText } from '@/lib/ai/cardio-tiers'
 import {
     CARDIO_STEPS_ONLY_RULES,
     defaultDailyStepTarget,
@@ -620,6 +621,12 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
       if (followthrough && attempt < maxAttempts - 1) {
         dietRetryHint = followthrough
         continue
+      }
+
+      // Clients who answered the cardio-time question get their elevated cardio lines
+      // added after the model's steps-only output has been checked.
+      if (input.section === 'cardio') {
+        revisedText = applyCardioTierToText(input.profile, revisedText)
       }
 
       // Reject near-copies when the coach asked for a rewrite that is supposed to change the text.

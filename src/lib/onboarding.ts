@@ -379,6 +379,13 @@ export const WORKOUT_TIME_OPTIONS = [
   { value: 'flexible', label: 'Flexible' },
 ] as const
 
+/** Extra elevated-heart-rate cardio time. Values match `CardioTier` in `cardio-tiers.ts`. */
+export const CARDIO_TIME_OPTIONS = [
+  { value: 'plenty', label: 'Yes, I have time (30 min, 5 days a week)' },
+  { value: 'limited', label: 'Not much (15 min a day, I pick from a menu)' },
+  { value: 'none', label: 'No time at all (10 min, 2 days a week)' },
+] as const
+
 export const EQUIPMENT_OPTIONS = [
   { value: 'full_gym', label: 'Full gym access' },
   { value: 'dumbbells', label: 'Dumbbells' },
@@ -662,6 +669,7 @@ export const ONBOARDING_LABELS: Record<string, Record<string, string>> = {
   training_location: Object.fromEntries(TRAINING_LOCATION_OPTIONS.map((o) => [o.value, o.label])),
   workout_duration: Object.fromEntries(WORKOUT_DURATION_OPTIONS.map((o) => [o.value, o.label])),
   preferred_workout_time: Object.fromEntries(WORKOUT_TIME_OPTIONS.map((o) => [o.value, o.label])),
+  cardio_time: Object.fromEntries(CARDIO_TIME_OPTIONS.map((o) => [o.value, o.label])),
   can_squat: Object.fromEntries(MOVEMENT_COMFORT_OPTIONS.map((o) => [o.value, o.label])),
   can_pushup: Object.fromEntries(MOVEMENT_COMFORT_OPTIONS.map((o) => [o.value, o.label])),
   can_pullup: Object.fromEntries(MOVEMENT_COMFORT_OPTIONS.map((o) => [o.value, o.label])),
@@ -713,6 +721,7 @@ export const INITIAL_ONBOARDING_FORM: OnboardingFormData = {
   training_available_days: [],
   workout_duration: '',
   preferred_workout_time: '',
+  cardio_time: '',
   equipment_available: [],
   gym_stations: [],
   dumbbell_max_kg: '',
@@ -912,6 +921,7 @@ export function formFromProfile(profile: OnboardingProfile): OnboardingFormData 
     training_available_days: normalizeWeekdayList(data.training?.availableDays),
     workout_duration: data.training?.durationMinutes ?? '',
     preferred_workout_time: data.training?.preferredTime ?? '',
+    cardio_time: data.training?.cardioTime ?? '',
     equipment_available: data.training?.equipmentAvailable ?? [],
     gym_stations: Array.isArray(data.training?.gymStations)
       ? data.training.gymStations.filter((value): value is string => typeof value === 'string')
@@ -1107,6 +1117,7 @@ export function buildOnboardingData(
           : null,
       durationMinutes: form.workout_duration || null,
       preferredTime: form.preferred_workout_time || null,
+      cardioTime: form.cardio_time || null,
       equipmentAvailable: form.equipment_available.length > 0 ? form.equipment_available : null,
       gymStations: form.gym_stations.length > 0 ? form.gym_stations : null,
       dumbbellMaxKg: form.dumbbell_max_kg.trim() || null,
@@ -1484,6 +1495,7 @@ export function validateOnboardingStep(
       }
       if (!data.workout_duration) return 'Please select workout duration.'
       if (!data.preferred_workout_time) return 'Please select preferred workout time.'
+      if (!data.cardio_time) return 'Please choose how much time you can give to extra cardio.'
       if (!data.workout_split_preference) {
         return 'Please choose a workout split preference (or Decide for me).'
       }
@@ -1738,6 +1750,7 @@ export function buildReviewSections(
         { label: 'Training days', value: formatWeekdays(form.training_available_days) },
         { label: 'Duration', value: getOnboardingLabel('workout_duration', form.workout_duration) },
         { label: 'Preferred time', value: getOnboardingLabel('preferred_workout_time', form.preferred_workout_time) },
+        { label: 'Extra cardio time', value: getOnboardingLabel('cardio_time', form.cardio_time) },
         { label: 'Workout split', value: onboardingSplitPreferenceLabel(form.workout_split_preference) },
         { label: 'How hard each set feels', value: workoutIntensityLabel(form.workout_intensity) },
         { label: 'How much work', value: workoutVolumeLabel(form.workout_volume) },

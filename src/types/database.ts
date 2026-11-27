@@ -111,6 +111,8 @@ export type OnboardingData = {
     availableDays?: string[] | null
     durationMinutes?: string | null
     preferredTime?: string | null
+    /** Time for extra elevated-heart-rate cardio: plenty | limited | none. */
+    cardioTime?: string | null
     equipmentAvailable?: string[] | null
     /** Named gym stations the client confirmed are in their gym. */
     gymStations?: string[] | null
@@ -339,6 +341,8 @@ export type OnboardingFormData = {
   training_available_days: string[]
   workout_duration: string
   preferred_workout_time: string
+  /** Extra elevated cardio time: plenty | limited | none. */
+  cardio_time: string
   equipment_available: string[]
   gym_stations: string[]
   dumbbell_max_kg: string

@@ -15,6 +15,7 @@ import {
   TRAINING_DURATION_OPTIONS,
   WATER_OPTIONS,
   WORKOUT_TIME_OPTIONS,
+  CARDIO_TIME_OPTIONS,
   buildProfilePayload,
   ONBOARDING_SCREEN_COUNT,
 } from '@/lib/onboarding'
@@ -299,6 +300,7 @@ export function generateFakeOnboardingForm(name?: string): OnboardingFormData {
     training_available_days: trainingWeekdaysByCount[trainingDays] ?? trainingWeekdaysByCount[4],
     workout_duration: String(pick([45, 50, 60, 75])),
     preferred_workout_time: pick(WORKOUT_TIME_OPTIONS).value,
+    cardio_time: pick(CARDIO_TIME_OPTIONS).value,
     equipment_available: equipment,
     gym_stations: ['squat_rack', 'cable_station', 'lat_pulldown', 'dumbbells', 'flat_bench'],
     dumbbell_max_kg: '20',
