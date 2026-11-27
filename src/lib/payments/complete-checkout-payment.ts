@@ -255,6 +255,7 @@ export async function completeCheckoutPayment(
       amountPaise: chargedAmountPaise,
       supplementAddonPaise: supplementAddonPaid,
       checkoutAddonIds: paidAddonIds,
+      buyerUserId: orderNotes.buyer_user_id || null,
     })
     queueMetaPurchaseForRecordedSale(result.purchaseId)
 
@@ -301,25 +302,32 @@ export async function completeCheckoutPayment(
           undefined,
         ...metaAttribution,
       }),
-      sendAccountSetupRecovery({
-        purchaseId: result.purchaseId,
-        token: result.claimToken,
-        paymentId: result.razorpayPaymentId,
-        email: result.customerEmail,
-        phone: trustedPhone,
-        name: result.customerName,
-        stage: 'confirmed',
-        planSlug: plan.slug,
-        planName: plan.name,
-      }),
+      // An upgrade already applied to the logged-in account needs no setup email.
+      ...(result.autoApplied
+        ? []
+        : [
+            sendAccountSetupRecovery({
+              purchaseId: result.purchaseId,
+              token: result.claimToken,
+              paymentId: result.razorpayPaymentId,
+              email: result.customerEmail,
+              phone: trustedPhone,
+              name: result.customerName,
+              stage: 'confirmed',
+              planSlug: plan.slug,
+              planName: plan.name,
+            }),
+          ]),
     ])
 
-    const next = setupRedirect({
-      alreadyClaimed: result.alreadyClaimed,
-      claimToken: result.claimToken,
-      email: result.customerEmail,
-      paymentId: result.razorpayPaymentId,
-    })
+    const next = result.autoApplied
+      ? { redirectTo: '/dashboard', message: 'Your plan has been upgraded.' }
+      : setupRedirect({
+          alreadyClaimed: result.alreadyClaimed,
+          claimToken: result.claimToken,
+          email: result.customerEmail,
+          paymentId: result.razorpayPaymentId,
+        })
     return {
       ok: true,
       purchaseId: result.purchaseId,

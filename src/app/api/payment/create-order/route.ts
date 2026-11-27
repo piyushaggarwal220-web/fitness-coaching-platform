@@ -170,6 +170,17 @@ export async function POST(request: Request) {
       ...discountNotes,
       ...razorpayMetaNotes(body),
     }
+    // Upgrades paid by a member who is logged in to that same account are applied at once.
+    // Stored in server-written order notes, so the webhook and checkout can trust it.
+    if (pricing.upgrade) {
+      const supabase = await createClient()
+      const {
+        data: { user: sessionUser },
+      } = await supabase.auth.getUser()
+      if (sessionUser?.id && sessionUser.email?.trim().toLowerCase() === notes.customer_email) {
+        if (Object.keys(notes).length < 15) notes.buyer_user_id = sessionUser.id
+      }
+    }
     // Razorpay allows 15 notes. Click ids stay; the landing path is only for Meta's source URL.
     if (landingPath && Object.keys(notes).length < 15) notes.landing_path = landingPath
     const order = await createRazorpayOrder({

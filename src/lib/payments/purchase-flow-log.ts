@@ -36,7 +36,9 @@ export function logPurchaseStep(
     | 'checkout_intake_basics_merged'
     | 'checkout_intake_basics_none'
     | 'checkout_intake_basics_merge_failed'
-    | 'upgrade_anchor_unavailable',
+    | 'upgrade_anchor_unavailable'
+    | 'upgrade_auto_applied'
+    | 'upgrade_auto_skipped',
   details?: Record<string, unknown>
 ): void {
   const enabled =

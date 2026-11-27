@@ -408,6 +408,7 @@ export async function POST(request: Request) {
       amountPaise: payment.amount,
       supplementAddonPaise: checkoutAddonsFromNotes(notes).ids.includes('testo_boost') ? 39900 : 0,
       checkoutAddonIds: checkoutAddonsFromNotes(notes).ids,
+      buyerUserId: notes.buyer_user_id || null,
     })
     queueMetaPurchaseForRecordedSale(result.purchaseId)
 
@@ -447,24 +448,28 @@ export async function POST(request: Request) {
       ...metaIdsFromOrderNotes(notes),
     })
 
-    await Promise.allSettled([
-      sendAccountSetupRecovery({
-        purchaseId: result.purchaseId,
-        token: result.claimToken,
-        paymentId: result.razorpayPaymentId,
-        email: result.customerEmail,
-        phone,
-        name: result.customerName,
-        stage: 'confirmed',
-        planSlug: plan.slug,
-        planName: plan.name,
-      }),
-    ])
+    // An upgrade already applied to the logged-in account needs no setup email.
+    if (!result.autoApplied) {
+      await Promise.allSettled([
+        sendAccountSetupRecovery({
+          purchaseId: result.purchaseId,
+          token: result.claimToken,
+          paymentId: result.razorpayPaymentId,
+          email: result.customerEmail,
+          phone,
+          name: result.customerName,
+          stage: 'confirmed',
+          planSlug: plan.slug,
+          planName: plan.name,
+        }),
+      ])
+    }
 
     logPurchaseStep('webhook_recorded', {
       paymentId,
       purchaseId: result.purchaseId,
       alreadyClaimed: result.alreadyClaimed,
+      autoApplied: result.autoApplied ?? false,
     })
 
     return NextResponse.json({

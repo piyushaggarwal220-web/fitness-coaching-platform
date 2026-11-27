@@ -35,6 +35,11 @@ export type RecordCapturedPaymentInput = {
   supplementAddonPaise?: number
   /** All paid checkout add-on ids (testo, anxiety, face). */
   checkoutAddonIds?: CheckoutAddonId[]
+  /**
+   * Account that was logged in when the upgrade order was created. Set only from
+   * server-written Razorpay order notes. Used to apply a paid upgrade immediately.
+   */
+  buyerUserId?: string | null
 }
 
 export type RecordCapturedPaymentResult = {
@@ -45,6 +50,8 @@ export type RecordCapturedPaymentResult = {
   customerName: string | null
   planSlug: string
   razorpayPaymentId: string
+  /** True when a paid upgrade was applied to the logged-in member's profile without a claim step. */
+  autoApplied?: boolean
 }
 
 export type ClaimPurchaseResult = {
@@ -176,7 +183,7 @@ function isClaimed(purchase: PurchaseRow): boolean {
   return Boolean(purchase.claimed_at || purchase.user_id)
 }
 
-export async function recordCapturedPayment(
+async function recordCapturedPaymentRecord(
   input: RecordCapturedPaymentInput
 ): Promise<RecordCapturedPaymentResult> {
   const admin = createAdminClient()
@@ -414,6 +421,158 @@ export async function recordCapturedPayment(
     planSlug: (purchase as Purchase).plan_slug,
     razorpayPaymentId: (purchase as Purchase).razorpay_payment_id,
   }
+}
+
+/**
+ * Record a captured payment. A paid upgrade by a member who is logged in to the same
+ * account is applied straight away. Everything else keeps the claim (setup link) step.
+ */
+export async function recordCapturedPayment(
+  input: RecordCapturedPaymentInput
+): Promise<RecordCapturedPaymentResult> {
+  const result = await recordCapturedPaymentRecord(input)
+  if (!input.buyerUserId || result.alreadyClaimed) return result
+
+  const applied = await applyUpgradeToLoggedInBuyer({
+    purchaseId: result.purchaseId,
+    buyerUserId: input.buyerUserId,
+    plan: input.plan,
+  })
+  if (!applied) return result
+  return { ...result, claimToken: null, autoApplied: true }
+}
+
+type UpgradePurchaseRow = {
+  id: string
+  user_id: string | null
+  claimed_at: string | null
+  status: string
+  customer_email: string
+  plan_slug: string
+  amount_paise: number
+  created_at: string
+  supplement_addon?: boolean | null
+  checkout_addon_ids?: string[] | null
+}
+
+/**
+ * Apply a leftover-priced coaching upgrade to an existing, onboarded member's profile.
+ * Returns false (leaving the purchase unclaimed) whenever a check does not pass, so the
+ * normal claim step still runs. Never sets or changes a password.
+ */
+async function applyUpgradeToLoggedInBuyer(input: {
+  purchaseId: string
+  buyerUserId: string
+  plan: CoachingPlan
+}): Promise<boolean> {
+  const { plan } = input
+  if (plan.isDigital || plan.isTrial) return false
+
+  const admin = createAdminClient()
+  const { data: purchaseRow } = await admin
+    .from('purchases')
+    .select(
+      'id, user_id, claimed_at, status, customer_email, plan_slug, amount_paise, created_at, supplement_addon, checkout_addon_ids'
+    )
+    .eq('id', input.purchaseId)
+    .maybeSingle()
+  const purchase = purchaseRow as UpgradePurchaseRow | null
+  if (
+    !purchase ||
+    purchase.user_id ||
+    purchase.claimed_at ||
+    purchase.status !== 'captured' ||
+    purchase.plan_slug !== plan.slug ||
+    purchase.amount_paise >= plan.amountPaise
+  ) {
+    return false
+  }
+
+  const { data: profileRow } = await admin
+    .from('profiles')
+    .select('id, email, onboarding_complete, subscription_expires_at')
+    .eq('id', input.buyerUserId)
+    .maybeSingle()
+  const profile = profileRow as {
+    id: string
+    email: string | null
+    onboarding_complete: boolean | null
+    subscription_expires_at: string | null
+  } | null
+  const email = purchase.customer_email.trim().toLowerCase()
+  if (!profile || (profile.email ?? '').trim().toLowerCase() !== email || profile.onboarding_complete !== true) {
+    return false
+  }
+
+  const paidAt = new Date(purchase.created_at)
+  const held = await loadHeldPlansForUpgrade(admin, email, {
+    now: paidAt,
+    excludePurchaseId: purchase.id,
+  })
+  if (!held.ok) {
+    logPurchaseStep('upgrade_auto_skipped', { email, purchaseId: purchase.id, error: held.error })
+    return false
+  }
+  const quote = quotePlanUpgrade({
+    held: held.plans,
+    targetSlug: plan.slug,
+    targetListPaise: plan.amountPaise,
+    now: paidAt,
+  })
+  // Only apply when the charge is exactly the quoted upgrade price. Anything else goes through claim.
+  if (!quote.applies || !quote.anchorAt || quote.payablePaise !== purchase.amount_paise) {
+    logPurchaseStep('upgrade_auto_skipped', { email, purchaseId: purchase.id, reason: 'quote_mismatch' })
+    return false
+  }
+
+  const now = new Date()
+  const anchoredExpiry = subscriptionExpiryFromPlan(plan, quote.anchorAt).getTime()
+  const existingExpiry = profile.subscription_expires_at
+    ? new Date(profile.subscription_expires_at).getTime()
+    : 0
+  const nextExpiry = new Date(Math.max(anchoredExpiry, existingExpiry, now.getTime())).toISOString()
+
+  const { data: claimedRows, error: claimError } = await admin
+    .from('purchases')
+    .update({ user_id: profile.id, claimed_at: now.toISOString() })
+    .eq('id', purchase.id)
+    .is('user_id', null)
+    .is('claimed_at', null)
+    .select('id')
+  if (claimError || !claimedRows?.length) {
+    logPurchaseStep('upgrade_auto_skipped', { email, purchaseId: purchase.id, reason: 'claim_race' })
+    return false
+  }
+
+  const addons = purchase.checkout_addon_ids ?? []
+  const profilePayload: Record<string, unknown> = {
+    payment_confirmed: true,
+    subscription_expires_at: nextExpiry,
+    instant_gates_enabled: false,
+    addon_tracker_entitled: true,
+    addon_journey_entitled: true,
+    addon_ai_chat_entitled: true,
+    updated_at: now.toISOString(),
+  }
+  if (await hasAccessSourceColumn()) profilePayload.access_source = 'purchase'
+  if (purchase.supplement_addon || addons.includes('testo_boost')) profilePayload.supplement_protocol_entitled = true
+  if (addons.includes('anxiety_removal')) profilePayload.anxiety_protocol_entitled = true
+  if (addons.includes('face_maxxing')) profilePayload.face_maxxing_entitled = true
+  if (addons.includes('exercise_library')) profilePayload.exercise_library_entitled = true
+
+  const { error: profileError } = await admin.from('profiles').update(profilePayload).eq('id', profile.id)
+  if (profileError) {
+    // Put the purchase back so the normal claim step still works.
+    await admin
+      .from('purchases')
+      .update({ user_id: null, claimed_at: null })
+      .eq('id', purchase.id)
+    logPurchaseStep('upgrade_auto_skipped', { email, purchaseId: purchase.id, error: profileError.message })
+    return false
+  }
+
+  logPurchaseStep('upgrade_auto_applied', { email, purchaseId: purchase.id, userId: profile.id, planSlug: plan.slug })
+  return true
 }
 
 export async function lookupClaimablePurchase(input: {
