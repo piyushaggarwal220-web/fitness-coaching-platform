@@ -1360,6 +1360,16 @@ function parseWorkouts(workoutText: string): {
   return { workouts, workoutDays }
 }
 
+/** Count trackable workout exercises using the exact tracker parser. */
+export function countParsedWorkoutExercises(workoutText: string): number {
+  const { workouts } = parseWorkouts(workoutText)
+  let total = 0
+  for (const workout of workouts) {
+    total += workout.exercises.length
+  }
+  return total
+}
+
 function parseWorkoutFocus(section: string): string | undefined {
   const firstLine = section.split('\n').find((l) => l.trim())?.trim() ?? ''
   if (!firstLine) return undefined

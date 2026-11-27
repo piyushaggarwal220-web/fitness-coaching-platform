@@ -30,7 +30,8 @@ import { buildDietHardConstraintsSection } from '@/lib/ai/prompt-builder'
 import { enforceDietPreference, dietScanOptionsFromProfile } from '@/lib/ai/diet-preference-guard'
 import { applyDietPlanRepair } from '@/lib/ai/diet-plan-repair'
 import { normalizeAiPlanProse } from '@/lib/ai/plan-format'
-import { sectionTextMismatch } from '@/lib/plan-body-kind'
+import { classifyPlanText, sectionTextMismatch } from '@/lib/plan-body-kind'
+import { countParsedWorkoutExercises } from '@/lib/daily-tracker/parser'
 import { applyParsedSectionsToFormData } from '@/lib/plan-section-parser'
 import { formatCalorieGuidanceBlock, clientRequestNeedsExpenditureFocus, requestTouchesCalories, requestTargetsMaintenance, autoDietCoachInstruction, autoDietModifyInstruction, resolveClientCalorieTargets } from '@/lib/ai/calorie-targets'
 import { resolveDietFloorKcal } from '@/lib/ai/plan-quality-rules'
@@ -611,6 +612,16 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
           throw new ClaudeResponseError(aligned.error)
         }
         revisedText = aligned.text
+
+        if (input.section === 'workout' && countParsedWorkoutExercises(revisedText) === 0) {
+          const emptyWorkoutErr =
+            'This workout rewrite has no trackable exercises. Write each training day with Warm-up, Main Workout, and exercises formatted as "Exercise Name: N sets x M reps". Do not write a refusal or empty placeholder.'
+          if (attempt < maxAttempts - 1) {
+            dietRetryHint = emptyWorkoutErr
+            continue
+          }
+          throw new ClaudeResponseError(emptyWorkoutErr)
+        }
       }
 
       const followthrough = coachEditFollowthroughHint(
@@ -910,9 +921,22 @@ export async function editPlanForClientChange(
     coach_notes: '',
   })
   nutritionPlan = separated.nutrition_plan.trim() || nutritionPlan
-  workoutPlan = separated.workout_plan.trim() || workoutPlan
+  const rawWorkoutKind = classifyPlanText(workoutPlan)
+  workoutPlan =
+    separated.workout_plan.trim() ||
+    (rawWorkoutKind === 'diet' || rawWorkoutKind === 'mixed' ? '' : workoutPlan)
   if (!nutritionPlan || !workoutPlan) {
     throw new ClaudeResponseError('AI returned empty section text after section split.')
+  }
+  const alignedWorkout = sectionTextMismatch('workout', workoutPlan)
+  if ('error' in alignedWorkout) {
+    throw new ClaudeResponseError(alignedWorkout.error)
+  }
+  workoutPlan = alignedWorkout.text
+  if (countParsedWorkoutExercises(workoutPlan) === 0) {
+    throw new ClaudeResponseError(
+      'Workout revision has no trackable exercises after parsing. Refusing to overwrite live workout.'
+    )
   }
 
   if (input.profile) {

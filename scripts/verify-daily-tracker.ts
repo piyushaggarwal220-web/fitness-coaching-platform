@@ -1,6 +1,7 @@
 import {
   TRACKER_PARSER_VERSION,
   buildTrackerSnapshot,
+  countParsedWorkoutExercises,
   dropSelectedDaysForPlanChange,
   mergeCompletion,
   planContentSignature,
@@ -12,7 +13,7 @@ import {
 import { compactTrackerSnapshotForStorage, hydrateTrackerSnapshot } from '../src/lib/daily-tracker/display'
 import { getCurrentExercise } from '../src/lib/daily-tracker/exercise-utils'
 import { calculateTrackerScores } from '../src/lib/daily-tracker/scores'
-import { trackerCompletionWritePayload } from '../src/lib/daily-tracker/service'
+import { getOrCreateTodayTracker, trackerCompletionWritePayload } from '../src/lib/daily-tracker/service'
 import { applyTrackerDraft } from '../src/lib/daily-tracker/tracker-draft'
 import { formatPlanDayHeadersForClient } from '../src/lib/plan-day-labels'
 import type { Plan } from '../src/types/database'
@@ -1503,9 +1504,93 @@ const dietFoods = fullerMondaySnap.items
 assert('a short Monday diet does not hide the full day', dietFoods.includes('Rice and dal'))
 assert('the full Monday diet keeps later meals', dietFoods.includes('Roti and paneer'))
 
-if (failed > 0) {
-  console.error(`\n${failed} daily tracker checks failed`)
-  process.exit(1)
+// Regression: AI refusals and empty workout shells must yield 0 parsed exercises so edits cannot wipe live workouts.
+assert(
+  'countParsedWorkoutExercises rejects AI refusal text',
+  countParsedWorkoutExercises(
+    'The current plan contains no diet section or meal portions to revise. Because of that, I cannot accurately add four chicken-and-egg days.'
+  ) === 0
+)
+assert(
+  'countParsedWorkoutExercises rejects zero-exercise workout shell',
+  countParsedWorkoutExercises(
+    'Workout Plan\n\nDay 1 (Monday)\nWarm-up:\nNo exercises were included in the provided current plan.\nMain Workout:\nNo exercises were included in the provided current plan.'
+  ) === 0
+)
+assert(
+  'countParsedWorkoutExercises counts exercises in real workout plan',
+  countParsedWorkoutExercises(planV1.workout_plan ?? '') > 0
+)
+
+// Regression: Clients with a delivered active plan must see their workout immediately on delivery day
+// even when checkin_schedule_started_at is next midnight IST (Day 0).
+async function verifyDayZeroTrackerAccess() {
+  const tomorrowMidnight = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString()
+  let insertedRow: Record<string, unknown> | null = null
+  const mockSupabase = {
+    from(table: string) {
+      if (table === 'plans') {
+        return {
+          select() {
+            return {
+              eq() { return this },
+              order() { return this },
+              limit() { return this },
+              async maybeSingle() {
+                return { data: planV1, error: null }
+              },
+            }
+          },
+        }
+      }
+      if (table === 'daily_tracker_days') {
+        return {
+          select() {
+            return {
+              eq() { return this },
+              async maybeSingle() {
+                return { data: insertedRow, error: null }
+              },
+            }
+          },
+          insert(payload: Record<string, unknown>) {
+            insertedRow = { id: 'day-0-row', ...payload }
+            return {
+              select() {
+                return {
+                  async single() {
+                    return { data: insertedRow, error: null }
+                  },
+                }
+              },
+            }
+          },
+        }
+      }
+      throw new Error(`Unexpected table ${table}`)
+    },
+  }
+
+  const res = await getOrCreateTodayTracker(
+    mockSupabase as unknown as Parameters<typeof getOrCreateTodayTracker>[0],
+    'client-1',
+    {
+      id: 'client-1',
+      checkin_schedule_started_at: tomorrowMidnight,
+    } as Parameters<typeof getOrCreateTodayTracker>[2]
+  )
+  assert('Day 0 client with active plan gets tracker immediately', res.error === null && res.day !== null)
+  assert(
+    'Day 0 tracker snapshot includes workout items',
+    Boolean(res.day?.snapshot.items.some((item) => item.type === 'workout'))
+  )
 }
 
-console.log('\nAll daily tracker checks passed')
+void verifyDayZeroTrackerAccess().then(() => {
+  if (failed > 0) {
+    console.error(`\n${failed} daily tracker checks failed`)
+    process.exit(1)
+  }
+
+  console.log('\nAll daily tracker checks passed')
+})

@@ -6,7 +6,6 @@ import {
   getCoachingDay,
   getCoachingDayInWeek,
   getCoachingWeek,
-  hasCoachingDayStarted,
 } from '@/lib/checkin-schedule'
 import type { OnboardingProfile, Plan } from '@/types/database'
 import {
@@ -326,18 +325,22 @@ export async function getOrCreateTodayTracker(
   options?: { force?: boolean }
 ): Promise<{ day: DailyTrackerDay | null; error: string | null }> {
   const force = options?.force === true
-  if (!profile.checkin_schedule_started_at) {
-    return { day: null, error: 'Your coaching schedule will begin when your first plan is delivered.' }
-  }
-  if (!hasCoachingDayStarted(profile.checkin_schedule_started_at)) {
+  const planStamp = await getActivePlanStamp(supabase, clientId)
+  if (!planStamp) {
     return {
       day: null,
-      error: 'Your first coaching day begins tomorrow at 12:00 AM.',
+      error: profile.checkin_schedule_started_at
+        ? 'Your plan is not in My Plan yet.'
+        : 'Your coaching schedule will begin when your first plan is delivered.',
     }
   }
 
+  // Allow clients to view and track their delivered workout/meals immediately on
+  // delivery day (even before the check-in schedule starts at next midnight IST).
   const logDate = todayDateString()
-  const coachingDay = getCoachingDay(profile.checkin_schedule_started_at)
+  const coachingDay = profile.checkin_schedule_started_at
+    ? getCoachingDay(profile.checkin_schedule_started_at)
+    : 1
   const coachingWeek = getCoachingWeek(coachingDay)
 
   const { data: existing } = await supabase
@@ -346,11 +349,6 @@ export async function getOrCreateTodayTracker(
     .eq('client_id', clientId)
     .eq('log_date', logDate)
     .maybeSingle()
-
-  const planStamp = await getActivePlanStamp(supabase, clientId)
-  if (!planStamp) {
-    return { day: null, error: 'Your plan is not in My Plan yet.' }
-  }
 
   // Today's snapshot already matches this plan. Skip downloading and re-parsing
   // the full diet and workout, which was making every page change wait.
@@ -743,8 +741,7 @@ export async function refreshTodayTrackerAfterPlanPublish(
   plan: Plan,
   profile?: OnboardingProfile | null
 ): Promise<void> {
-  const scheduleStartedAt = profile?.checkin_schedule_started_at
-  if (!scheduleStartedAt || !hasCoachingDayStarted(scheduleStartedAt)) return
+  const scheduleStartedAt = profile?.checkin_schedule_started_at ?? null
 
   const logDate = todayDateString()
   const { data: existing } = await supabase
@@ -799,7 +796,7 @@ export async function refreshTodayTrackerAfterPlanPublish(
     return
   }
 
-  const coachingDay = getCoachingDay(scheduleStartedAt)
+  const coachingDay = scheduleStartedAt ? getCoachingDay(scheduleStartedAt) : 1
   const coachingWeek = getCoachingWeek(coachingDay)
   const completion = applySuggestedDaySelections({}, snapshot, coachingDay)
   const { scores, overall } = calculateTrackerScores(snapshot, completion)
