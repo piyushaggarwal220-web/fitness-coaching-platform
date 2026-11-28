@@ -1,0 +1,101 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { applyCardioTierToText, type CardioTier } from '@/lib/ai/cardio-tiers'
+import { AI_DRAFT_DELIVERY_STATE, activatePlan, getNextPlanVersion } from '@/lib/plans'
+
+type OnboardingData = {
+  training?: Record<string, unknown> | null
+  [key: string]: unknown
+} | null
+
+/** Cardio text for the active plan once the client has a tier answer. */
+export function cardioTextForAnswer(data: OnboardingData, currentCardio: string | null | undefined, tier: CardioTier): string {
+  const merged = { ...(data ?? {}), training: { ...(data?.training ?? {}), cardioTime: tier } }
+  return applyCardioTierToText({ onboarding_data: merged as never }, currentCardio ?? '')
+}
+
+export type CardioTimeSaveResult =
+  | { ok: true; alreadyAnswered: boolean; republished: boolean; planId: string | null }
+  | { ok: false; error: string }
+
+/**
+ * Save the extra-cardio answer once, then rewrite only the cardio section of the active plan.
+ * Other sections are copied unchanged into a new version that is published through `activatePlan`.
+ */
+export async function saveCardioTimeAnswer(
+  admin: SupabaseClient,
+  userId: string,
+  tier: CardioTier
+): Promise<CardioTimeSaveResult> {
+  const { data: profile, error: profileError } = await admin
+    .from('profiles')
+    .select('onboarding_data')
+    .eq('id', userId)
+    .maybeSingle()
+  if (profileError) return { ok: false, error: profileError.message }
+  if (!profile) return { ok: false, error: 'Profile not found.' }
+
+  const data = (profile.onboarding_data ?? null) as OnboardingData
+  if (data?.training && (data.training as { cardioTime?: string | null }).cardioTime) {
+    // Answer already saved (e.g. a stale second tap). Do not overwrite it.
+    return { ok: true, alreadyAnswered: true, republished: false, planId: null }
+  }
+
+  const merged = { ...(data ?? {}), training: { ...(data?.training ?? {}), cardioTime: tier } }
+  const { error: saveError } = await admin
+    .from('profiles')
+    .update({ onboarding_data: merged, updated_at: new Date().toISOString() })
+    .eq('id', userId)
+  if (saveError) return { ok: false, error: saveError.message }
+
+  const { data: active, error: activeError } = await admin
+    .from('plans')
+    .select('id, client_id, coach_id, title, phase, workout_plan, nutrition_plan, cardio_plan, supplement_plan, coach_notes')
+    .eq('client_id', userId)
+    .eq('active', true)
+    .order('version', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (activeError) return { ok: false, error: activeError.message }
+  // No active plan yet: the tier applies when the first plan is generated.
+  if (!active) return { ok: true, alreadyAnswered: false, republished: false, planId: null }
+
+  const nextCardio = cardioTextForAnswer(data, active.cardio_plan, tier)
+  if (nextCardio === (active.cardio_plan ?? '')) {
+    return { ok: true, alreadyAnswered: false, republished: false, planId: active.id }
+  }
+  if (!active.coach_id) {
+    return { ok: false, error: 'Your plan has no coach assigned, so the cardio update cannot be published yet.' }
+  }
+
+  const version = await getNextPlanVersion(admin, userId)
+  const now = new Date().toISOString()
+  const { data: draft, error: draftError } = await admin
+    .from('plans')
+    .insert({
+      client_id: userId,
+      coach_id: active.coach_id,
+      title: active.title,
+      phase: active.phase,
+      workout_plan: active.workout_plan,
+      nutrition_plan: active.nutrition_plan,
+      cardio_plan: nextCardio,
+      supplement_plan: active.supplement_plan,
+      coach_notes: active.coach_notes,
+      version,
+      ...AI_DRAFT_DELIVERY_STATE,
+      created_at: now,
+      updated_at: now,
+    })
+    .select('id')
+    .single()
+  if (draftError || !draft) return { ok: false, error: draftError?.message ?? 'Could not save the cardio update.' }
+
+  const published = await activatePlan(
+    admin,
+    { id: draft.id, client_id: userId, coach_id: active.coach_id },
+    { skipReplyWait: true }
+  )
+  if (published.error) return { ok: false, error: published.error }
+
+  return { ok: true, alreadyAnswered: false, republished: true, planId: draft.id }
+}

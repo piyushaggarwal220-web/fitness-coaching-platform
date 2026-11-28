@@ -15,6 +15,7 @@ import { extractStepCount } from '../src/lib/ai/cardio-steps'
 import { buildTrackerSnapshot } from '../src/lib/daily-tracker/parser'
 import { applyLifestyleGuidance } from '../src/lib/lifestyle-guidance'
 import { CARDIO_TIME_OPTIONS } from '../src/lib/onboarding'
+import { cardioTextForAnswer } from '../src/lib/cardio-time-update'
 
 function pass(label: string) {
   console.log(`  ✓ ${label}`)
@@ -134,5 +135,28 @@ const publishedUnanswered = applyLifestyleGuidance(
 assert.equal(publishedUnanswered.cardio_plan, '8000 steps')
 assert.equal(publishedUnanswered.addedSteps, true)
 pass('clients without a tier still get the steps-only cardio on publish')
+
+// Dashboard answer: the active plan's cardio is rewritten for the chosen tier.
+const answeredPlenty = cardioTextForAnswer(
+  { training: {}, lifestyle: { dailySteps: '3000_6000' } },
+  '8000 steps\nSome old cardio note',
+  'plenty'
+)
+assert.equal(extractStepCount(answeredPlenty), 8000)
+assert.ok(hasElevatedCardioLine(answeredPlenty))
+assert.doesNotMatch(answeredPlenty, /old cardio note/)
+pass('dashboard answer rewrites the active cardio for the chosen tier')
+
+// Applying the same answer twice does not change the text (no needless republish).
+assert.equal(
+  cardioTextForAnswer({ training: {}, lifestyle: { dailySteps: '3000_6000' } }, answeredPlenty, 'plenty'),
+  answeredPlenty
+)
+pass('re-applying the same tier is a no-op')
+
+const answeredNone = cardioTextForAnswer({ training: {} }, '8000 steps', 'none')
+assert.equal(extractStepCount(answeredNone), null)
+assert.ok(hasElevatedCardioLine(answeredNone))
+pass('dashboard answer "none" removes the step target')
 
 console.log('\nAll cardio tier checks passed.')

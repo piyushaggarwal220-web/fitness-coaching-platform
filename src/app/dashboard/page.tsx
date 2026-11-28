@@ -50,6 +50,7 @@ import { NotificationActivationGate } from '@/components/notifications/PushNotif
 import { isPublicDemoEmail, PUBLIC_DEMO_CLIENT_NAME } from '@/lib/public-demo';
 import { CHAT_AFTER_ENROLLMENT_MESSAGE } from '@/lib/chat-availability';
 import { PwaInstallPrompt } from '@/components/pwa/PwaInstallPrompt';
+import { CardioTimePrompt } from '@/components/dashboard/CardioTimePrompt';
 import { getClientDashboardStatus } from '@/lib/purchase-dashboard';
 import { getActiveSubscription, getMembershipRenewalPrompt } from '@/lib/subscription';
 import { loadTodayTrackerView } from '@/lib/daily-tracker';
@@ -536,6 +537,24 @@ export default function Dashboard() {
             }).detail}
           </div>
         </div>
+      )}
+
+      {profile?.onboarding_complete && !profile?.onboarding_data?.training?.cardioTime && (
+        <CardioTimePrompt
+          onAnswered={(tier) =>
+            setProfile((prev) =>
+              prev
+                ? ({
+                    ...prev,
+                    onboarding_data: {
+                      ...prev.onboarding_data,
+                      training: { ...prev.onboarding_data?.training, cardioTime: tier },
+                    },
+                  } as typeof prev)
+                : prev
+            )
+          }
+        />
       )}
 
       <TodayFocus
