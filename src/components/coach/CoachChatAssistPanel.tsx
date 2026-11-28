@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { colors } from '@/lib/coach-theme'
+import type { ConversationMessage } from '@/types/database'
 
 const fieldStyle = {
   display: 'block' as const,
@@ -21,13 +22,21 @@ const fieldStyle = {
 
 type SectionId = 'edit' | 'ask'
 
+function clipPreview(value: string | null | undefined, max = 220): string {
+  const text = value?.replace(/\s+/g, ' ').trim() ?? ''
+  if (!text) return '(attachment)'
+  return text.length <= max ? text : `${text.slice(0, max).trimEnd()}…`
+}
+
 export function CoachChatAssistPanel({
   conversationId,
   selectedMessageIds,
+  messages = [],
   onClearSelection,
 }: {
   conversationId: string
   selectedMessageIds: ReadonlySet<string>
+  messages?: ConversationMessage[]
   onClearSelection: () => void
 }) {
   const [section, setSection] = useState<SectionId>('edit')
@@ -40,6 +49,13 @@ export function CoachChatAssistPanel({
   const [publishing, setPublishing] = useState(false)
   const [asking, setAsking] = useState(false)
   const [notice, setNotice] = useState('')
+
+  const selectedMessages = useMemo(() => {
+    const picked = messages.filter((message) => selectedMessageIds.has(message.id))
+    return [...picked].sort(
+      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    )
+  }, [messages, selectedMessageIds])
 
   useEffect(() => {
     setComment('')
@@ -196,7 +212,7 @@ export function CoachChatAssistPanel({
               AI plan edit
             </p>
             <p style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.45, color: colors.textSecondary }}>
-              Tap messages in the chat to use them. Add a comment if you want.
+              Tap messages in the chat to use them. The plan update uses only your selection and comments — not the full chat.
             </p>
             <p style={{ margin: '10px 0 0', fontSize: 13, fontWeight: 700, color: colors.textPrimary }}>
               {selectedMessageIds.size} message{selectedMessageIds.size === 1 ? '' : 's'} selected
@@ -221,9 +237,47 @@ export function CoachChatAssistPanel({
                 Clear selection
               </button>
             ) : null}
-            <p style={{ margin: '12px 0 0', fontSize: 12, lineHeight: 1.4, color: colors.textMuted }}>
-              {loading && !summary ? 'Reading what they said…' : summary || 'Private note loads here after chat activity.'}
-            </p>
+            {selectedMessages.length > 0 ? (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: 10,
+                  borderRadius: 8,
+                  border: `1px solid ${colors.borderSubtle}`,
+                  background: colors.bgCard,
+                  maxHeight: 180,
+                  overflow: 'auto',
+                }}
+              >
+                <p style={{ margin: 0, fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: colors.textMuted }}>
+                  Using these messages only
+                </p>
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18, display: 'grid', gap: 8 }}>
+                  {selectedMessages.map((message) => {
+                    const who =
+                      message.sender_type === 'client'
+                        ? 'Client'
+                        : message.sender_type === 'coach'
+                          ? 'You'
+                          : 'Note'
+                    return (
+                      <li key={message.id} style={{ fontSize: 13, lineHeight: 1.4, color: colors.textPrimary }}>
+                        <span style={{ fontWeight: 700, color: colors.textSecondary }}>{who}: </span>
+                        {clipPreview(message.content)}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            ) : (
+              <p style={{ margin: '12px 0 0', fontSize: 12, lineHeight: 1.4, color: colors.textMuted }}>
+                {loading && !summary
+                  ? 'Reading the full chat for a private overview…'
+                  : summary
+                    ? `Full-chat overview (not used for the edit until you select messages): ${summary}`
+                    : 'Select messages to edit from, or write a comment only.'}
+              </p>
+            )}
             <label htmlFor="coach-plan-edit-comment" style={{ display: 'block', marginTop: 12, fontSize: 13, fontWeight: 700, color: colors.textPrimary }}>
               Comments (optional)
             </label>
@@ -247,11 +301,16 @@ export function CoachChatAssistPanel({
             <p style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.45, color: colors.textSecondary }}>
               Private answer from the plan the client has now. Use it to reply in chat.
             </p>
-            {selectedMessageIds.size > 0 ? (
+            {selectedMessages.length > 0 ? (
               <p style={{ margin: '8px 0 0', fontSize: 12, color: colors.textMuted }}>
-                {selectedMessageIds.size} chat message{selectedMessageIds.size === 1 ? '' : 's'} will be included as context.
+                Answer will use only {selectedMessages.length} selected message
+                {selectedMessages.length === 1 ? '' : 's'} plus the live plan — not the full chat.
               </p>
-            ) : null}
+            ) : (
+              <p style={{ margin: '8px 0 0', fontSize: 12, color: colors.textMuted }}>
+                No messages selected — answer uses the live plan and your question only.
+              </p>
+            )}
             <label htmlFor="coach-plan-ask-question" style={{ display: 'block', marginTop: 12, fontSize: 13, fontWeight: 700, color: colors.textPrimary }}>
               Your question
             </label>

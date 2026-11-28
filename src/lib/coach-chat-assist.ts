@@ -23,40 +23,57 @@ async function loadChatContext(
   admin: SupabaseClient,
   clientId: string,
   conversationId: string,
-  messageIds?: string[]
+  messageIds?: string[],
+  options?: { includeCheckins?: boolean }
 ) {
+  const includeCheckins = options?.includeCheckins !== false
   const messageQuery = admin
     .from('conversation_messages')
     .select('id, sender_type, content, created_at')
     .eq('conversation_id', conversationId)
+  // null = recent chat overview. [] = intentionally no messages. ids = only those rows.
   const messagesPromise =
     messageIds == null
       ? messageQuery.order('created_at', { ascending: false }).limit(40)
       : messageIds.length === 0
-        ? Promise.resolve({ data: [], error: null })
+        ? Promise.resolve({ data: [] as Array<{
+            id: string
+            sender_type: string
+            content: string | null
+            created_at: string
+          }>, error: null })
         : messageQuery.in('id', messageIds)
+
+  const checkinsPromise = includeCheckins
+    ? admin
+        .from('checkins')
+        .select(
+          'checkin_type, coaching_week, submitted_at, weight, questions_for_coach, progress_notes, adherence_wins, adherence_struggles, pain_injuries'
+        )
+        .eq('client_id', clientId)
+        .order('submitted_at', { ascending: false })
+        .limit(4)
+    : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null })
 
   const [{ data: messages, error: messageError }, { data: checkins }, { data: plan }, { data: profile }] =
     await Promise.all([
-    messagesPromise,
-    admin
-      .from('checkins')
-      .select('checkin_type, coaching_week, submitted_at, weight, questions_for_coach, progress_notes, adherence_wins, adherence_struggles, pain_injuries')
-      .eq('client_id', clientId)
-      .order('submitted_at', { ascending: false })
-      .limit(4),
-    admin
-      .from('plans')
-      .select('*')
-      .eq('client_id', clientId)
-      .eq('active', true)
-      .maybeSingle(),
-    admin.from('profiles').select('*').eq('id', clientId).maybeSingle(),
-  ])
+      messagesPromise,
+      checkinsPromise,
+      admin
+        .from('plans')
+        .select('*')
+        .eq('client_id', clientId)
+        .eq('active', true)
+        .maybeSingle(),
+      admin.from('profiles').select('*').eq('id', clientId).maybeSingle(),
+    ])
 
   if (messageError) throw new Error(`Could not read the selected messages: ${messageError.message}`)
   if (messageIds && messageIds.length > 0 && (messages ?? []).length === 0) {
     throw new Error('Those messages are not in this chat.')
+  }
+  if (messageIds && messageIds.length > 0 && (messages ?? []).length < messageIds.length) {
+    throw new Error('Some selected messages are not in this chat.')
   }
 
   const transcript = [...(messages ?? [])]
@@ -67,7 +84,7 @@ async function loadChatContext(
     })
     .join('\n')
 
-  const checkinText = (checkins ?? [])
+  const checkinText = ((checkins ?? []) as Array<Record<string, unknown>>)
     .map((row) => {
       const kind = row.checkin_type === 'mid_week' ? 'Mid-week' : 'Weekly'
       return [
@@ -142,11 +159,13 @@ export async function answerCoachPlanQuestion(
   if (!question) throw new Error('Write a question about the plan.')
   if (question.length > 1500) throw new Error('That question is too long.')
 
+  const selectedOnly = (input.messageIds?.length ?? 0) > 0
   const context = await loadChatContext(
     admin,
     input.clientId,
     input.conversationId,
-    input.messageIds
+    input.messageIds ?? [],
+    { includeCheckins: false }
   )
   if (!context.profile) throw new Error('Client profile was not found.')
   if (context.profile.coach_id !== input.coachId) throw new Error('This client is not assigned to you.')
@@ -159,7 +178,9 @@ export async function answerCoachPlanQuestion(
     systemPrompt: [
       'You help the human coach answer the client about the live plan that was delivered.',
       'Your reply is private for the coach. The client never sees it unless the coach copies it.',
-      'Answer only from the delivered plan and the selected chat messages when they are given.',
+      selectedOnly
+        ? 'Use only the selected chat messages below as chat context. Ignore any other chat history.'
+        : 'No chat messages were selected. Answer from the live plan and the coach question only.',
       'If the plan does not say, say that clearly. Do not invent meals, exercises, sets, or calories.',
       'Write in plain sentences the coach can send or adapt to the client.',
       'Do not change the plan. Do not call yourself an AI, Smart Coach, or bot.',
@@ -168,7 +189,9 @@ export async function answerCoachPlanQuestion(
     userPrompt: [
       `Client name: ${context.profile.name || 'Client'}`,
       `Coach question:\n${question}`,
-      `Selected chat messages (optional context):\n${context.transcript || '(none selected)'}`,
+      selectedOnly
+        ? `Selected chat messages only:\n${context.transcript}`
+        : 'Selected chat messages: (none)',
       `Live plan delivered to the client:\n${planBody || '(empty)'}`,
     ].join('\n\n'),
     model: MODELS.GPT_LUNA,
@@ -220,26 +243,33 @@ export async function publishPlanFromCoachChat(
   }
 ): Promise<{ updated: boolean; planId: string | null; summary: string }> {
   const coachComment = input.coachComment.trim()
-  const context = await loadChatContext(admin, input.clientId, input.conversationId, input.messageIds)
+  // Plan edits from the chat picker must not pull in the rest of the thread or check-ins.
+  const context = await loadChatContext(admin, input.clientId, input.conversationId, input.messageIds, {
+    includeCheckins: false,
+  })
   if (!context.profile) throw new Error('Client profile was not found.')
   if (context.profile.coach_id !== input.coachId) throw new Error('This client is not assigned to you.')
   if (!context.plan?.nutrition_plan?.trim() && !context.plan?.workout_plan?.trim()) {
     throw new Error('This client has no active plan to update.')
   }
 
+  const hasSelectedMessages = input.messageIds.length > 0
   const decisionPrompt = {
     systemPrompt: [
       'Return JSON only, with keys updatePlan, instruction, coachNote, summary.',
       'Keep every value on one line. Do not put raw line breaks inside strings.',
       'summary is a private note for the coach, at most 60 words.',
-      'The selected messages are the only chat reference. Do not use requests that are not in that list.',
+      hasSelectedMessages
+        ? 'The selected messages below are the only chat reference. Do not invent or reuse requests from other chats or check-ins.'
+        : 'No chat messages were selected. Follow the coach comments only.',
+      'Do not use weekly or mid-week check-in text. That is out of scope for this edit.',
       'The coach comments are instructions from the coach. Follow them.',
       'updatePlan is true when a selected message or a coach comment asks to change diet, training, running, steps, or schedule.',
       'instruction tells an editor exactly what to change and what to leave alone, at most 120 words. Include the coach comments.',
       'coachNote is 2 to 4 sentences the client will read, written as their coach.',
       'Never say AI, Smart Coach, bot, or draft.',
     ].join(' '),
-    userPrompt: `Selected messages:\n${context.transcript || '(none selected)'}\n\nCoach comments:\n${coachComment || '(none)'}\n\nCheck-ins, including mid-week inside the week:\n${context.checkinText || '(none)'}`,
+    userPrompt: `Selected messages:\n${context.transcript || '(none selected)'}\n\nCoach comments:\n${coachComment || '(none)'}`,
     model: MODELS.GPT_LUNA,
     temperature: 0.2,
   }

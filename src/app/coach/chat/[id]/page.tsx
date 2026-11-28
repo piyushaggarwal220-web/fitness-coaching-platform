@@ -300,12 +300,14 @@ function CoachChatDetailInner() {
               initialMessages={messages}
               selectedMessageIds={selectedMessageIds}
               onToggleMessageSelect={toggleMessageSelect}
+              onMessagesChange={setMessages}
               selectionHint="Tap a message to use it for plan edit"
             />
           </div>
           <CoachChatAssistPanel
             conversationId={conversation.id}
             selectedMessageIds={selectedMessageIds}
+            messages={messages}
             onClearSelection={clearMessageSelection}
           />
         </div>

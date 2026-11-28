@@ -87,6 +87,7 @@ type CoachChatThreadProps = {
   /** Coach-only: message ids picked for plan assist. */
   selectedMessageIds?: ReadonlySet<string>
   onToggleMessageSelect?: (messageId: string) => void
+  onMessagesChange?: (messages: ConversationMessage[]) => void
   selectionHint?: string
 }
 
@@ -149,6 +150,7 @@ export function CoachChatThread({
   readOnly = false,
   selectedMessageIds,
   onToggleMessageSelect,
+  onMessagesChange,
   selectionHint,
 }: CoachChatThreadProps) {
   const canSelectMessages =
@@ -198,6 +200,10 @@ export function CoachChatThread({
     lastPeerMessageIdRef.current = null
     // Only reset when the room changes — parent may pass a fresh initialMessages array each render.
   }, [conversationId]) // eslint-disable-line react-hooks/exhaustive-deps -- conversationId is the room boundary
+
+  useEffect(() => {
+    onMessagesChange?.(messages)
+  }, [messages, onMessagesChange])
 
   const fetchMessages = useCallback(async (markRead = true) => {
     const requestConversationId = conversationId
