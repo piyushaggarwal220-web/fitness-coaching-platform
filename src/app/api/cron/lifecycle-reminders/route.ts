@@ -2,7 +2,7 @@ import { after, NextResponse } from 'next/server'
 import { issuePurchaseClaimToken } from '@/lib/payments/fulfillment'
 import {
   backfillMissingInitialPlanJobs,
-  canRetryInitialGeneration,
+  canRecoverInitialGenerationJob,
   processInitialPlanGeneration,
   retryInitialPlanGeneration,
   shouldStartInitialGeneration,
@@ -66,7 +66,7 @@ async function scheduleInitialPlanRecovery(admin: SupabaseClient): Promise<numbe
       toStart.push(row.id)
       continue
     }
-    if (canRetryInitialGeneration(row.status, row.started_at)) {
+    if (canRecoverInitialGenerationJob(row)) {
       const recoverable = await retryInitialPlanGeneration(admin, row)
       if (recoverable) toStart.push(recoverable.id)
     }

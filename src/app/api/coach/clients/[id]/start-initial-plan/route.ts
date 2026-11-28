@@ -2,7 +2,7 @@ import { after, NextResponse } from 'next/server'
 import { requireApiUser } from '@/lib/api-auth'
 import { coachRequiresManualPlanDelivery, clientRequiresJourneySetup } from '@/lib/coach-delivery-policy'
 import {
-  canRetryInitialGeneration,
+  canRecoverInitialGenerationJob,
   enqueueInitialPlanGeneration,
   processInitialPlanGeneration,
   retryInitialPlanGeneration,
@@ -101,7 +101,7 @@ export async function POST(_request: Request, context: RouteContext) {
     })
   }
 
-  if (result.deduplicated && canRetryInitialGeneration(job.status, job.started_at)) {
+  if (result.deduplicated && canRecoverInitialGenerationJob(job as InitialPlanGenerationJob)) {
     const retried = await retryInitialPlanGeneration(admin, job as InitialPlanGenerationJob)
     if (retried) job = retried
   }

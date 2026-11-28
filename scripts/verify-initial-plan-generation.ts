@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {
+  canRecoverInitialGenerationJob,
   canRetryInitialGeneration,
   draftHasRequiredCoreSections,
   INITIAL_GENERATION_CLAIM_STATUS,
@@ -190,6 +191,31 @@ assert.equal(shouldStartInitialGeneration('generating'), false)
 assert.equal(shouldStartInitialGeneration('ready'), false)
 assert.equal(canRetryInitialGeneration('failed'), true)
 assert.equal(canRetryInitialGeneration('generating'), false)
+
+// Regression: a ready job with no draft (Yash prajapat, 2026-11) must be recoverable,
+// otherwise it blocks every future generation and the client never gets a plan.
+assert.equal(
+  canRecoverInitialGenerationJob({ status: 'ready', started_at: null, draft_plan_id: null }),
+  true
+)
+assert.equal(
+  canRecoverInitialGenerationJob({
+    status: 'ready',
+    started_at: null,
+    draft_plan_id: '00000000-0000-0000-0000-000000000001',
+  }),
+  false,
+  'ready job with a real draft must not be re-queued'
+)
+assert.equal(
+  canRecoverInitialGenerationJob({ status: 'failed', started_at: null, draft_plan_id: null }),
+  true
+)
+assert.equal(
+  canRecoverInitialGenerationJob({ status: 'generating', started_at: new Date().toISOString(), draft_plan_id: null }),
+  false,
+  'fresh generating job must not be re-queued'
+)
 assert.deepEqual(AI_DRAFT_DELIVERY_STATE, { active: false, delivered_at: null })
 assert.equal(
   hasAuthoritativeOnboardingCompletion({

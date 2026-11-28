@@ -1,7 +1,7 @@
 import { after, NextResponse } from 'next/server'
 import { requireApiUser } from '@/lib/api-auth'
 import {
-  canRetryInitialGeneration,
+  canRecoverInitialGenerationJob,
   enqueueInitialPlanGeneration,
   processInitialPlanGeneration,
   retryInitialPlanGeneration,
@@ -94,6 +94,12 @@ export async function POST() {
         .then(({ runPiyushInitialPlanForClient }) =>
           runPiyushInitialPlanForClient(admin, auth.user.id)
         )
+        .then((result) => {
+          // Surface "cannot start" outcomes that were previously silent.
+          if (result.status === 'failed') {
+            console.error('[onboarding/ensure-generation] Piyush auto initial plan:', result.detail)
+          }
+        })
         .catch((err) => {
           console.error(
             '[onboarding/ensure-generation] Piyush auto initial plan failed:',
@@ -126,7 +132,7 @@ export async function POST() {
     return NextResponse.json({ success: true, status: 'ready', jobId: job.id, draftPlanId: job.draft_plan_id })
   }
 
-  if (result.deduplicated && canRetryInitialGeneration(job.status, job.started_at)) {
+  if (result.deduplicated && canRecoverInitialGenerationJob(job as InitialPlanGenerationJob)) {
     const retried = await retryInitialPlanGeneration(admin, job as InitialPlanGenerationJob)
     if (retried) job = retried
   }

@@ -6,7 +6,7 @@ import { generateSupplementProtocol } from '@/lib/ai/supplement-protocol'
 import { entitledAddonIds } from '@/lib/addon-protocols'
 import { planIncludesTestosteroneBoost } from '@/lib/athletic-body-extras'
 import {
-  canRetryInitialGeneration,
+  canRecoverInitialGenerationJob,
   enqueueInitialPlanGeneration,
   processInitialPlanGeneration,
   retryInitialPlanGeneration,
@@ -223,7 +223,7 @@ export async function POST(request: Request) {
 
   if (
     result.deduplicated &&
-    canRetryInitialGeneration(job.status, job.started_at)
+    canRecoverInitialGenerationJob(job as InitialPlanGenerationJob)
   ) {
     const retried = await retryInitialPlanGeneration(
       admin,

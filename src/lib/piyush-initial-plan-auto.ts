@@ -9,6 +9,7 @@ import {
 import { hasClientEntitlement } from '@/lib/entitlements'
 import { queryInBatches } from '@/lib/supabase/chunked-in'
 import {
+  canRecoverInitialGenerationJob,
   canRetryInitialGeneration,
   enqueueInitialPlanGeneration,
   processInitialPlanGeneration,
@@ -344,7 +345,7 @@ export async function runPiyushInitialPlanForClient(
       }
     }
     job = enqueued.job
-  } else if (canRetryInitialGeneration(job.status, job.started_at)) {
+  } else if (canRecoverInitialGenerationJob(job)) {
     const retried = await retryInitialPlanGeneration(admin, job)
     if (retried) job = retried
   }
@@ -530,6 +531,8 @@ export async function listPiyushPendingInitialPlanClients(
           .select('client_id, status')
           .in('client_id', batch)
           .eq('status', 'ready')
+          // Ready jobs with no draft are recoverable now; only real drafts wait for the send window.
+          .not('draft_plan_id', 'is', null)
       ),
       queryInBatches(clientIds, (batch) =>
         admin.from('purchases').select('user_id, plan_slug, status').in('user_id', batch)

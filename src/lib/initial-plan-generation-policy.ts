@@ -21,6 +21,27 @@ export function canRetryInitialGeneration(
     now - new Date(startedAt!).getTime() >= STALE_GENERATION_MS
 }
 
+/**
+ * A `ready` job with no draft_plan_id has nothing to deliver. Restarting it is safe
+ * (no draft exists to lose). Without this, the job blocks every future generation
+ * because ensure/auto paths only restart failed or stale generating jobs.
+ */
+export function isReadyJobWithoutDraft(job: {
+  status: InitialPlanGenerationStatus
+  draft_plan_id?: string | null
+}): boolean {
+  return job.status === 'ready' && !job.draft_plan_id
+}
+
+/** Single rule for every caller that may re-queue an existing generation job. */
+export function canRecoverInitialGenerationJob(job: {
+  status: InitialPlanGenerationStatus
+  started_at?: string | null
+  draft_plan_id?: string | null
+}): boolean {
+  return canRetryInitialGeneration(job.status, job.started_at) || isReadyJobWithoutDraft(job)
+}
+
 export function validatePersistedOnboardingAnswers(
   profile: OnboardingProfile,
   options?: { termsAccepted?: boolean; requireCoach?: boolean }

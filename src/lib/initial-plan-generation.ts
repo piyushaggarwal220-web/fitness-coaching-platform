@@ -7,9 +7,11 @@ import { logAiGeneration } from '@/lib/ai/trace-log'
 import { buildActionCoachInstructions, mergePlanForms } from '@/lib/coach/ai-actions'
 import { profileBlocksAiPlanWork } from '@/lib/complexity/input-guards'
 import {
+  canRecoverInitialGenerationJob,
   canRetryInitialGeneration,
   draftHasRequiredCoreSections,
   INITIAL_GENERATION_CLAIM_STATUS,
+  isReadyJobWithoutDraft,
   shouldStartInitialGeneration,
   STALE_GENERATION_MS,
   validateAuthoritativeOnboarding,
@@ -38,9 +40,11 @@ import { resolveProgressPhotoRefs } from '@/lib/onboarding'
 import type { OnboardingProfile, PlanFormData } from '@/types/database'
 
 export {
+  canRecoverInitialGenerationJob,
   canRetryInitialGeneration,
   draftHasRequiredCoreSections,
   INITIAL_GENERATION_CLAIM_STATUS,
+  isReadyJobWithoutDraft,
   shouldStartInitialGeneration,
   STALE_GENERATION_MS,
   validateAuthoritativeOnboarding,
@@ -717,7 +721,7 @@ export async function retryInitialPlanGeneration(
   admin: SupabaseClient,
   job: InitialPlanGenerationJob
 ): Promise<InitialPlanGenerationJob | null> {
-  if (!canRetryInitialGeneration(job.status, job.started_at)) return null
+  if (!canRecoverInitialGenerationJob(job)) return null
   const now = new Date().toISOString()
   const { data } = await admin
     .from('initial_plan_generation_jobs')
