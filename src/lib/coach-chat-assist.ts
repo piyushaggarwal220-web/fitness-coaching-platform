@@ -3,11 +3,15 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { MODELS } from '@/lib/ai/config'
 import { editPlanSection } from '@/lib/ai/edit-plan-section'
 import { generateOpenAIResponse } from '@/lib/ai/openai'
+import { editedSectionMismatch, sectionsToEdit } from '@/lib/coach-chat-plan-sections'
 import { activatePlan, getNextPlanVersion } from '@/lib/plans'
 import type { OnboardingProfile, Plan } from '@/types/database'
 
 type AssistDecision = {
   updatePlan: boolean
+  /** Which plan sections the request is about. Untouched sections are copied, never rewritten. */
+  touchesNutrition: boolean | null
+  touchesWorkout: boolean | null
   instruction: string
   coachNote: string
   summary: string
@@ -226,6 +230,8 @@ function parseDecision(raw: string): AssistDecision {
   }
   return {
     updatePlan: parsed.updatePlan === true,
+    touchesNutrition: typeof parsed.touchesNutrition === 'boolean' ? parsed.touchesNutrition : null,
+    touchesWorkout: typeof parsed.touchesWorkout === 'boolean' ? parsed.touchesWorkout : null,
     instruction: typeof parsed.instruction === 'string' ? parsed.instruction.trim() : '',
     coachNote: typeof parsed.coachNote === 'string' ? parsed.coachNote.trim() : '',
     summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : '',
@@ -265,6 +271,7 @@ export async function publishPlanFromCoachChat(
       'Do not use weekly or mid-week check-in text. That is out of scope for this edit.',
       'The coach comments are instructions from the coach. Follow them.',
       'updatePlan is true when a selected message or a coach comment asks to change diet, training, running, steps, or schedule.',
+      'touchesNutrition is true only when the change is about meals, food, calories, or macros. touchesWorkout is true only when the change is about exercises, sets, reps, training days, or workout structure. Set each to false when the change is not about it.',
       'instruction tells an editor exactly what to change and what to leave alone, at most 120 words. Include the coach comments.',
       'coachNote is 2 to 4 sentences the client will read, written as their coach.',
       'Never say AI, Smart Coach, bot, or draft.',
@@ -295,6 +302,11 @@ export async function publishPlanFromCoachChat(
   }
 
   const active = context.plan
+  // Only rewrite the sections the request is about. A diet change must never rewrite the workout.
+  const { nutrition: touchesNutrition, workout: touchesWorkout } = sectionsToEdit(decision, instruction)
+  if (!touchesNutrition && !touchesWorkout) {
+    return { updated: false, planId: null, summary }
+  }
   const shared = {
     coachInstruction: instruction,
     editSource: 'coach' as const,
@@ -303,16 +315,23 @@ export async function publishPlanFromCoachChat(
     clientName: context.profile.name,
     profile: context.profile,
   }
-  const nutrition = await editPlanSection({
-    section: 'nutrition',
-    currentText: active.nutrition_plan ?? '',
-    ...shared,
+  const nutrition = touchesNutrition
+    ? await editPlanSection({ section: 'nutrition', currentText: active.nutrition_plan ?? '', ...shared })
+    : null
+  const workout = touchesWorkout
+    ? await editPlanSection({ section: 'workout', currentText: active.workout_plan ?? '', ...shared })
+    : null
+  const nutritionText = nutrition?.revisedText ?? active.nutrition_plan ?? ''
+  const workoutText = workout?.revisedText ?? active.workout_plan ?? ''
+
+  // Refuse to publish a plan whose sections hold the wrong kind of text.
+  const mismatch = editedSectionMismatch({
+    nutritionText,
+    workoutText,
+    editedNutrition: Boolean(nutrition),
+    editedWorkout: Boolean(workout),
   })
-  const workout = await editPlanSection({
-    section: 'workout',
-    currentText: active.workout_plan ?? '',
-    ...shared,
-  })
+  if (mismatch) throw new Error(mismatch)
 
   const now = new Date().toISOString()
   const version = await getNextPlanVersion(admin, input.clientId)
@@ -324,8 +343,8 @@ export async function publishPlanFromCoachChat(
       coach_id: input.coachId,
       title: 'Updated Plan',
       phase: active.phase,
-      workout_plan: workout.revisedText,
-      nutrition_plan: nutrition.revisedText,
+      workout_plan: workoutText,
+      nutrition_plan: nutritionText,
       cardio_plan: active.cardio_plan,
       supplement_plan: active.supplement_plan,
       coach_notes: coachNote,
