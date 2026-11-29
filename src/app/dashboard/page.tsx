@@ -471,6 +471,33 @@ export default function Dashboard() {
       }
     : null
 
+  const handleCardioTimeAnswered = (tier: string) =>
+    setProfile((prev) =>
+      prev
+        ? ({
+            ...prev,
+            onboarding_data: {
+              ...prev.onboarding_data,
+              training: { ...prev.onboarding_data?.training, cardioTime: tier },
+            },
+          } as typeof prev)
+        : prev
+    )
+
+  // Clients with an active plan must answer the extra-cardio question before the dashboard.
+  // The elevated cardio line in their plan depends on the answer.
+  const cardioTimeRequired =
+    !loading && Boolean(profile?.onboarding_complete && activePlan && !profile?.onboarding_data?.training?.cardioTime)
+  if (cardioTimeRequired) {
+    return (
+      <ClientShell>
+        <div style={{ padding: spacing[4], maxWidth: 560, margin: '0 auto' }}>
+          <CardioTimePrompt onAnswered={handleCardioTimeAnswered} />
+        </div>
+      </ClientShell>
+    )
+  }
+
   return (
     <ClientShell
       loading={loading}
@@ -540,21 +567,7 @@ export default function Dashboard() {
       )}
 
       {profile?.onboarding_complete && !profile?.onboarding_data?.training?.cardioTime && (
-        <CardioTimePrompt
-          onAnswered={(tier) =>
-            setProfile((prev) =>
-              prev
-                ? ({
-                    ...prev,
-                    onboarding_data: {
-                      ...prev.onboarding_data,
-                      training: { ...prev.onboarding_data?.training, cardioTime: tier },
-                    },
-                  } as typeof prev)
-                : prev
-            )
-          }
-        />
+        <CardioTimePrompt onAnswered={handleCardioTimeAnswered} />
       )}
 
       <TodayFocus
