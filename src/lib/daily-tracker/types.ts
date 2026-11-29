@@ -231,6 +231,8 @@ export type TrackerCompletion = {
   selectedDietDay?: string | null
   /** Which plan workout day the client is following today. null clears the selection. */
   selectedWorkoutDay?: string | null
+  /** True when the client tapped a workout day. Daily login refresh then leaves that pick alone. */
+  workoutDayPickedByClient?: boolean
   /** Explicitly saved or in-progress workout session for the day */
   workoutSession?: {
     status?: 'in_progress' | 'saved'

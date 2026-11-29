@@ -66,25 +66,20 @@ function setupRedirect(input: {
   paymentId: string
 }): { redirectTo: string; message?: string } {
   const appBase = resolveAppBaseUrl().replace(/\/$/, '')
+  // Page URLs reach Meta through the pixel, so no token, email, or payment ID goes in them.
   if (input.alreadyClaimed) {
     return {
-      redirectTo: `${appBase}/login?${new URLSearchParams({
-        email: input.email,
-        setup: '1',
-      }).toString()}`,
+      redirectTo: `${appBase}/login?setup=1`,
       message: 'This payment already has an account. Please sign in.',
     }
   }
   if (input.claimToken) {
+    // The API route sets an httpOnly cookie, then redirects to the clean /create-account page.
     return {
-      redirectTo: `${appBase}/create-account?token=${encodeURIComponent(input.claimToken)}`,
+      redirectTo: `${appBase}/api/payment/claim-start?token=${encodeURIComponent(input.claimToken)}`,
     }
   }
-  const params = new URLSearchParams({
-    email: input.email,
-    paymentId: input.paymentId,
-  })
-  return { redirectTo: `${appBase}/create-account?${params.toString()}` }
+  return { redirectTo: `${appBase}/create-account` }
 }
 
 /** Record a captured coaching checkout and return the account-setup URL. */
@@ -161,7 +156,9 @@ export async function completeCheckoutPayment(
       }
 
       const order = await fetchRazorpayOrder(orderId)
-      const trustedNotes = { ...(order.notes ?? {}), ...(payment.notes ?? {}) }
+      // Trust only the server-created order's notes (plan, discount, addons, buyer).
+      // Payment notes are not merged in, so they cannot override the plan or price.
+      const trustedNotes: Record<string, string> = { ...(order.notes ?? {}) }
       orderNotes = trustedNotes
       plan = getCoachingPlan(trustedNotes.plan_slug || input.planSlug)
       if (!plan || !getPurchasablePlan(plan.slug)) {

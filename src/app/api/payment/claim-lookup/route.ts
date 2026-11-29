@@ -1,5 +1,7 @@
+import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { lookupClaimablePurchase } from '@/lib/payments/fulfillment'
+import { CLAIM_COOKIE } from '@/lib/payments/claim-cookie'
 
 type LookupBody = {
   token?: string
@@ -12,12 +14,20 @@ export async function POST(request: Request) {
   try {
     body = await request.json()
   } catch {
-    return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 })
+    body = {}
+  }
+
+  const cookieToken = (await cookies()).get(CLAIM_COOKIE)?.value?.trim() ?? ''
+  const token = body.token?.trim() || cookieToken
+  const hasReceipt = Boolean(body.email?.trim() && body.paymentId?.trim())
+  // No setup cookie and no receipt: the page falls back to the receipt form without showing an error.
+  if (!token && !hasReceipt) {
+    return NextResponse.json({ success: false, code: 'no_claim', error: 'No setup link' }, { status: 404 })
   }
 
   try {
     const purchase = await lookupClaimablePurchase({
-      token: body.token,
+      token: token || undefined,
       email: body.email,
       paymentId: body.paymentId,
     })

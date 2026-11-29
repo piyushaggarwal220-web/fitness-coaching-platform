@@ -33,6 +33,7 @@ import {
   getWorkoutProgress,
 } from '@/lib/daily-tracker/display'
 import { resolveSuggestedDayKey } from '@/lib/daily-tracker/parser'
+import { isRestWorkoutItem } from '@/lib/daily-tracker/scores'
 import {
   displayedSavedDurationSeconds,
   resolveWorkoutSaveDurationSeconds,
@@ -260,6 +261,8 @@ export function WorkoutModule({
   const focusLabel = plainWorkoutFocus(workout?.focus)
   const sessionTitle = workout ? [workout.dayLabel, focusLabel].filter(Boolean).join(' · ') : ''
   const workoutSaved = completion.workoutSession?.status === 'saved'
+  // Rest days have no lifts to start or save, so the sticky Start/Save bar is hidden for them.
+  const restDayPicked = Boolean(workout && isRestWorkoutItem(workout))
 
   const persistSession = useCallback(
     (next: {
@@ -320,7 +323,7 @@ export function WorkoutModule({
   const userClearedDay = useRef(false)
   const prevCoachingDay = useRef(coachingDayKey)
   const selectWorkoutDay = useCallback(
-    (key: string | null) => {
+    (key: string | null, byClient = false) => {
       userClearedDay.current = key == null
       userPausedRef.current = false
       setSessionRunning(false)
@@ -332,6 +335,7 @@ export function WorkoutModule({
       setSaveMessage('')
       void onPatch({
         selectedWorkoutDay: key,
+        workoutDayPickedByClient: byClient && key != null,
         workoutSession: null,
       })
     },
@@ -471,7 +475,7 @@ export function WorkoutModule({
               <button
                 key={day.key}
                 type="button"
-                onClick={() => selectWorkoutDay(day.key)}
+                onClick={() => selectWorkoutDay(day.key, true)}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -1140,6 +1144,7 @@ export function WorkoutModule({
       {/* Keeps last exercises clear of the sticky save bar + bottom nav */}
       <div aria-hidden style={{ height: rest ? 220 : 88 }} />
 
+      {!restDayPicked && (
       <div
         className="client-chrome"
         style={{
@@ -1196,6 +1201,7 @@ export function WorkoutModule({
           {confirming ? 'Saving…' : workoutSaved ? 'Save again' : 'Save workout'}
         </button>
       </div>
+      )}
 
       {confirmSaveOpen && (
         <div

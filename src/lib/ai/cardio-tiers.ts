@@ -8,6 +8,9 @@
  * Tracker contract: every non-steps line becomes one cardio item, and its
  * activity name is the text before the first ":" or "-". Keep the elevated
  * line starting with "Elevated cardio:" and its first "N min" as the target.
+ *
+ * Joint limits: clients who report a knee, ankle, hip, or foot problem get
+ * low-impact options only (no jogging, jumping, high knees, skipping, or stairs).
  */
 
 import { defaultDailyStepTarget, extractStepCount, formatStepsOnlyCardio } from '@/lib/ai/cardio-steps'
@@ -17,9 +20,12 @@ export type CardioTier = (typeof CARDIO_TIER_VALUES)[number]
 
 /** Structural subset of the onboarding profile this module reads. */
 export type CardioTierSource = {
+  injuries?: string | null
+  medical_notes?: string | null
   onboarding_data?: {
     training?: { cardioTime?: string | null } | null
     lifestyle?: { dailySteps?: string | null } | null
+    medical?: { conditions?: string | null } | null
   } | null
 } | null | undefined
 
@@ -30,6 +36,27 @@ const ELEVATED_CARDIO_LINE: Record<CardioTier, string> = {
     'Elevated cardio: 15 min a day. Pick one each day. At home: static jogging, jumping jacks, high knees, skipping rope, or step ups. At the gym: treadmill jog, bike sprint, rowing machine, or stair climber.',
   none:
     'Elevated cardio: 10 min, 2 days a week. Pick one: static jogging, jumping jacks, high knees, skipping rope, or step ups at home, or treadmill jog, bike sprint, or rowing machine at the gym. On training days, finish with 3 to 5 minutes of any of these.',
+}
+
+/** Same tiers, with no jumping, running, or stairs. Used when a knee, ankle, hip, or foot limit is reported. */
+const ELEVATED_CARDIO_LINE_LOW_IMPACT: Record<CardioTier, string> = {
+  plenty:
+    'Elevated cardio: 30 min, 5 days a week (150 min a week). Choose any: incline walk, stationary bike, rowing machine, or swimming.',
+  limited:
+    'Elevated cardio: 15 min a day. Pick one each day. At home: brisk marching on the spot, or seated arm cycling. At the gym: stationary bike, rowing machine, or incline walk.',
+  none:
+    'Elevated cardio: 10 min, 2 days a week. Pick one: brisk marching on the spot or seated arm cycling at home, or stationary bike or rowing machine at the gym. On training days, finish with 3 to 5 minutes of any of these.',
+}
+
+/** Joint words that rule out high-impact cardio. "None" and blank answers do not match. */
+const LOWER_LIMB_JOINT_LIMIT = /\b(knees?|ankles?|hips?|achilles|shins?|feet|foot|plantar|meniscus|acl)\b/i
+
+/** True when the client's injury or medical text names a knee, ankle, hip, or foot problem. */
+export function hasLowerLimbJointLimit(source: CardioTierSource): boolean {
+  const text = [source?.injuries, source?.medical_notes, source?.onboarding_data?.medical?.conditions]
+    .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+    .join(' ')
+  return LOWER_LIMB_JOINT_LIMIT.test(text)
 }
 
 /** The no-time tier has no daily step target. Everyone else keeps steps. */
@@ -51,11 +78,14 @@ export function hasElevatedCardioLine(text: string | null | undefined): boolean 
   return /^\s*elevated cardio\b/im.test(text ?? '')
 }
 
-/** Full cardio section text for a tier. Steps line first when the tier keeps steps. */
-export function buildCardioPlanText(tier: CardioTier, steps: number | null): string {
+/**
+ * Full cardio section text for a tier. Steps line first when the tier keeps steps.
+ * Pass `lowImpact` true for clients with a joint limit.
+ */
+export function buildCardioPlanText(tier: CardioTier, steps: number | null, lowImpact = false): string {
   const lines: string[] = []
   if (tierKeepsSteps(tier) && steps != null) lines.push(formatStepsOnlyCardio(steps))
-  lines.push(ELEVATED_CARDIO_LINE[tier])
+  lines.push(lowImpact ? ELEVATED_CARDIO_LINE_LOW_IMPACT[tier] : ELEVATED_CARDIO_LINE[tier])
   return lines.join('\n')
 }
 
@@ -70,5 +100,5 @@ export function applyCardioTierToText(source: CardioTierSource, cardioText: stri
   const steps = tierKeepsSteps(tier)
     ? (extractStepCount(cardioText) ?? defaultDailyStepTarget(habit))
     : null
-  return buildCardioPlanText(tier, steps)
+  return buildCardioPlanText(tier, steps, hasLowerLimbJointLimit(source))
 }

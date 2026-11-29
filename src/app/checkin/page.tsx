@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
@@ -61,6 +61,7 @@ export default function CheckinPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const errorRef = useRef<HTMLDivElement | null>(null);
   const [success, setSuccess] = useState('');
   const [reportCheckinId, setReportCheckinId] = useState<string | null>(null);
   const [available, setAvailable] = useState(false);
@@ -228,7 +229,13 @@ export default function CheckinPage() {
       gender: profile?.gender,
       requirePlanChoice: planChoiceRequired,
     });
-    if (validationError) { setError(validationError); return; }
+    if (validationError) {
+      setError(validationError);
+      // The form is long and the banner sits near the top. Bring it into view so the
+      // client sees why submit did nothing.
+      requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      return;
+    }
 
     setSubmitting(true);
     setError('');
@@ -378,7 +385,7 @@ export default function CheckinPage() {
         </div>
       </div>
 
-      {error && <div className="motion-shake" style={mobileStyles.error}>{error}</div>}
+      {error && <div ref={errorRef} className="motion-shake" style={mobileStyles.error}>{error}</div>}
       {success && <SuccessState message={success} />}
       {reportCheckinId && (
         <a

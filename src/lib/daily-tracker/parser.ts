@@ -172,13 +172,14 @@ const DAY_BLOCK_SPLIT =
 const DAY_HEADER_LINE =
   /^(?:meal:\s*)?(?:(day\s*\d+)|(monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b(?:\s*[(\[–—:-]+\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday))?/i
 
+// Coach plans write headers like "Breakfast, 08:30:" or "Breakfast 08:30:". The clock time is group 5 (header) / group 4 (inline).
 const MEAL_HEADER_LINE = new RegExp(
-  `^(?:\\*{0,2}|#{1,3}\\s*)?(?:[A-Za-z][A-Za-z-]*\\s+){0,4}(${MEAL_NAME_PATTERN})(?:\\s*\\(([^)]*)\\)|\\s*[–—-]\\s+(.+)|\\s+((?:around|at|@)\\s+[^:]+))?\\s*:?\\s*\\*{0,2}\\s*$`,
+  `^(?:\\*{0,2}|#{1,3}\\s*)?(?:[A-Za-z][A-Za-z-]*\\s+){0,4}(${MEAL_NAME_PATTERN})(?:\\s*\\(([^)]*)\\)|\\s*[–—-]\\s+(.+)|\\s+((?:around|at|@)\\s+[^:]+)|,?\\s*(\\d{1,2}[:.]\\d{2}(?:\\s*[ap]\\.?m\\.?)?))?\\s*:?\\s*\\*{0,2}\\s*$`,
   'i'
 )
 
 const MEAL_INLINE_LINE = new RegExp(
-  `^(?:\\*{0,2}|#{1,3}\\s*)?(?:[A-Za-z][A-Za-z-]*\\s+){0,4}(${MEAL_NAME_PATTERN})(?:\\s*\\(([^)]*)\\)|\\s+((?:around|at|@)\\s+[^:]+))?\\s*:\\s*(.+)`,
+  `^(?:\\*{0,2}|#{1,3}\\s*)?(?:[A-Za-z][A-Za-z-]*\\s+){0,4}(${MEAL_NAME_PATTERN})(?:\\s*\\(([^)]*)\\)|\\s+((?:around|at|@)\\s+[^:]+)|,?\\s*(\\d{1,2}[:.]\\d{2}(?:\\s*[ap]\\.?m\\.?)?))?\\s*:\\s*(.+)`,
   'i'
 )
 
@@ -275,7 +276,7 @@ function matchMealHeader(raw: string): { name: string; mealTime?: string } | nul
   if (isAmbiguousMealLabel(match[1]!, trimmed)) return null
   const dashTime = match[3]?.trim()
   if (dashTime && !looksLikeMealTime(dashTime)) return null
-  const mealTime = (match[2] ?? dashTime ?? match[4])?.trim()
+  const mealTime = (match[2] ?? dashTime ?? match[4] ?? match[5])?.trim()
   return { name: match[1]!, mealTime }
 }
 
@@ -342,7 +343,7 @@ function parseDietDayBlocks(diet: string): (TrackerPlanDayOption & { body: strin
   return [{ key: 'default', label: 'Today', calendarAligned: false, body: diet.trim() }]
 }
 
-function parseMealsInDay(
+export function parseMealsInDay(
   dietBody: string,
   dayKey: string,
   dayLabel: string
@@ -409,7 +410,7 @@ function parseMealsInDay(
     const inline = trimmed.match(MEAL_INLINE_LINE)
     if (inline && !isAmbiguousMealLabel(inline[1]!, trimmed)) {
       flush()
-      const foods = (inline[4] ?? '').trim()
+      const foods = (inline[5] ?? '').trim()
       meals.push(
         enrichMeal(
           {
@@ -419,7 +420,7 @@ function parseMealsInDay(
             icon: '🥗',
             title: capitalizeLabel(inline[1]!),
             foods,
-            mealTime: (inline[2] ?? inline[3])?.trim(),
+            mealTime: (inline[2] ?? inline[3] ?? inline[4])?.trim(),
             dietDay: dayKey === 'default' ? undefined : dayKey,
             dietDayLabel: dayKey === 'default' ? undefined : dayLabel,
             sortOrder: meals.length,
@@ -708,7 +709,7 @@ function stripExerciseListPrefix(value: string): string {
     .trim()
 }
 
-function parseExerciseLine(line: string, phase: WorkoutExercisePhase, index: number): TrackerExerciseItem | null {
+export function parseExerciseLine(line: string, phase: WorkoutExercisePhase, index: number): TrackerExerciseItem | null {
   const trimmed = stripExerciseListPrefix(
     stripMarkdownDecorators(line.replace(/^[-*•]\s*/, '').trim())
   )
@@ -848,7 +849,11 @@ function parseExerciseLine(line: string, phase: WorkoutExercisePhase, index: num
   const cleanName = parenNotes?.[1]?.trim() ?? name
   const inlineNotes = mergeExerciseNotes(parenNotes?.[2]?.trim(), aside)
   // Normalize "6 to 8" / "6–8" → "6-8" for compact tracker display.
-  const reps = match[3]!.replace(/\s*(?:to|–)\s*/gi, '-').replace(/\s+/g, '')
+  const bareReps = match[3]!.replace(/\s*(?:to|–)\s*/gi, '-').replace(/\s+/g, '')
+  // "3 x 30 to 45 sec" is a hold. The regex eats the "sec", so restore the unit only when it follows the set count directly.
+  const repsPattern = bareReps.replace(/-/g, String.raw`\s*(?:-|–|to)\s*`)
+  const holdUnitAfterSets = new RegExp(String.raw`[x×]\s*${repsPattern}\s*(?:sec|secs|seconds)\b`, 'i')
+  const reps = /^\d+(?:-\d+)?$/.test(bareReps) && holdUnitAfterSets.test(trimmed) ? `${bareReps}s` : bareReps
   let restSeconds: number | undefined
   if (restMatch) {
     const amount = Number(restMatch[1])
@@ -2075,6 +2080,10 @@ export function mergeCompletion(previous: TrackerCompletion, next: TrackerComple
         : next.selectedWorkoutDay !== undefined
           ? next.selectedWorkoutDay
           : previous.selectedWorkoutDay,
+    workoutDayPickedByClient:
+      next.workoutDayPickedByClient !== undefined
+        ? next.workoutDayPickedByClient
+        : previous.workoutDayPickedByClient,
     workoutSession:
       next.workoutSession === null
         ? undefined

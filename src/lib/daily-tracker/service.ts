@@ -363,7 +363,9 @@ export async function getOrCreateTodayTracker(
     if (snapshotFresh) {
       const coachingFieldsStale =
         existingDay.coaching_day !== coachingDay || existingDay.coaching_week !== coachingWeek
-      const refreshWorkout = workoutDayStillOpen(existingDay.completion)
+      // A workout day the client tapped stays put on reload. Only auto-picked days follow the suggestion.
+      const refreshWorkout =
+        workoutDayStillOpen(existingDay.completion) && !existingDay.completion.workoutDayPickedByClient
       const refreshDiet = dietDayStillOpen(existingDay.completion)
       const synced = applySuggestedDaySelections(
         existingDay.completion,
@@ -454,7 +456,9 @@ export async function getOrCreateTodayTracker(
     if (!needsRebuild && !force && !coachingFieldsStale) {
       // Daily login: if they have not started today's workout/diet yet, move the
       // sheet to the coaching-day suggestion (Day 2, Day 3, …) instead of a sticky Day 1.
-      const refreshWorkout = workoutDayStillOpen(existingDay.completion)
+      // A workout day the client tapped stays put on reload. Only auto-picked days follow the suggestion.
+      const refreshWorkout =
+        workoutDayStillOpen(existingDay.completion) && !existingDay.completion.workoutDayPickedByClient
       const refreshDiet = dietDayStillOpen(existingDay.completion)
       if (refreshWorkout || refreshDiet) {
         const synced = applySuggestedDaySelections(

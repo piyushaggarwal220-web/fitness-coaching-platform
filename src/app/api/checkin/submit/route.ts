@@ -359,7 +359,9 @@ export async function POST(request: Request) {
       }
     }
 
-    const { data: inserted, error: insertError } = await supabase
+    // Validation above has run and client_id is the authenticated user. The row is written with the
+    // service role, so clients need no direct insert policy on checkins.
+    const { data: inserted, error: insertError } = await createAdminClient()
       .from('checkins')
       .insert(insertRow)
       .select('id')

@@ -7,6 +7,16 @@ import type {
   TrackerSnapshotItem,
 } from './types'
 
+/**
+ * A rest-day workout item: no lifts, labelled "Rest day" by the parser.
+ * Rest days are not trainable, so they get no Start/Save and no weight in the overall score.
+ */
+export function isRestWorkoutItem(
+  item: Parameters<typeof listWorkoutExercises>[0] & { focus?: string | null }
+): boolean {
+  return item.focus === 'Rest day' && listWorkoutExercises(item).length === 0
+}
+
 function pct(completed: number, total: number): number {
   if (total <= 0) return 100
   return Math.round((completed / total) * 100)
@@ -99,7 +109,11 @@ export function calculateTrackerScores(
 
   const weights: { key: keyof TrackerCategoryScores; weight: number }[] = [
     { key: 'diet', weight: allMeals.length > 0 ? 1 : 0 },
-    { key: 'workout', weight: workoutItems.length > 0 ? 1 : 0 },
+    {
+      key: 'workout',
+      // A selected rest day has nothing to do, so it must not lift the overall score.
+      weight: workoutItems.length > 0 && !(workout && isRestWorkoutItem(workout)) ? 1 : 0,
+    },
     { key: 'water', weight: waterItem ? 1 : 0 },
     { key: 'supplements', weight: supps.length > 0 ? 1 : 0 },
     { key: 'cardio', weight: cardioItems.length > 0 ? 1 : 0 },

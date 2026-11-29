@@ -8,6 +8,7 @@ import { MODELS } from '@/lib/ai/config'
 import { callPlanProvider, getPlanProviderMode } from '@/lib/ai/plan-provider'
 import { logAiGeneration } from '@/lib/ai/trace-log'
 import { formatCoachPersonalityDirective } from '@/lib/coach-personality'
+import { painReplyRules } from '@/lib/checkin-pain-policy'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { Checkin, OnboardingProfile } from '@/types/database'
 
@@ -155,6 +156,7 @@ function buildPackUserPrompt(
     'No corporate phrases like "great job staying consistent", "proud of you for", "keep crushing", "lean into", "prioritize recovery".',
     'CRITICAL: Never use hyphen, en dash, or em dash characters anywhere in CLIENT_REPLY. Use commas, periods, or new sentences instead.',
     `HARD LIMIT: CLIENT_REPLY must be at most ${MIDWEEK_CLIENT_REPLY_MAX_WORDS} words. Aim for 30 to 40 words. Never exceed ${MIDWEEK_CLIENT_REPLY_MAX_WORDS}.`,
+    ...painReplyRules(checkin),
     'One short WhatsApp style message. Ready to send as is.',
   ].join('\n')
 }

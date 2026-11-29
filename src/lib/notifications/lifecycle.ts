@@ -147,13 +147,11 @@ export async function sendAccountSetupRecovery(input: {
   const loginUrl = `${appBaseUrl()}/login`
   const onboardingUrl = `${appBaseUrl()}/onboarding`
   const dashboardUrl = `${appBaseUrl()}/dashboard`
+  // The setup token goes through claim-start, which sets it in a cookie. The email link never carries it on a page URL.
   const passwordUrl = input.token
-    ? `${appBaseUrl()}/create-account?token=${encodeURIComponent(input.token)}`
+    ? `${appBaseUrl()}/api/payment/claim-start?token=${encodeURIComponent(input.token)}`
     : input.paymentId
-      ? `${appBaseUrl()}/create-account?${new URLSearchParams({
-          email: input.email.trim().toLowerCase(),
-          paymentId: input.paymentId,
-        }).toString()}`
+      ? `${appBaseUrl()}/create-account`
       : null
   const setupUrl = passwordUrl ?? loginUrl
   const greeting = firstName(input.name)

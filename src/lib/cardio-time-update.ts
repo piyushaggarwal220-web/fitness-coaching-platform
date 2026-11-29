@@ -8,9 +8,17 @@ type OnboardingData = {
 } | null
 
 /** Cardio text for the active plan once the client has a tier answer. */
-export function cardioTextForAnswer(data: OnboardingData, currentCardio: string | null | undefined, tier: CardioTier): string {
+export function cardioTextForAnswer(
+  data: OnboardingData,
+  currentCardio: string | null | undefined,
+  tier: CardioTier,
+  limits: { injuries?: string | null; medical_notes?: string | null } = {}
+): string {
   const merged = { ...(data ?? {}), training: { ...(data?.training ?? {}), cardioTime: tier } }
-  return applyCardioTierToText({ onboarding_data: merged as never }, currentCardio ?? '')
+  return applyCardioTierToText(
+    { injuries: limits.injuries, medical_notes: limits.medical_notes, onboarding_data: merged as never },
+    currentCardio ?? ''
+  )
 }
 
 export type CardioTimeSaveResult =
@@ -28,7 +36,7 @@ export async function saveCardioTimeAnswer(
 ): Promise<CardioTimeSaveResult> {
   const { data: profile, error: profileError } = await admin
     .from('profiles')
-    .select('onboarding_data')
+    .select('onboarding_data, injuries, medical_notes')
     .eq('id', userId)
     .maybeSingle()
   if (profileError) return { ok: false, error: profileError.message }
@@ -59,7 +67,10 @@ export async function saveCardioTimeAnswer(
   // No active plan yet: the tier applies when the first plan is generated.
   if (!active) return { ok: true, alreadyAnswered: false, republished: false, planId: null }
 
-  const nextCardio = cardioTextForAnswer(data, active.cardio_plan, tier)
+  const nextCardio = cardioTextForAnswer(data, active.cardio_plan, tier, {
+    injuries: profile.injuries,
+    medical_notes: profile.medical_notes,
+  })
   if (nextCardio === (active.cardio_plan ?? '')) {
     return { ok: true, alreadyAnswered: false, republished: false, planId: active.id }
   }

@@ -34,6 +34,13 @@ export type CoachResult = {
   after: string | null
 }
 
+/** Monthly figure from the catalog price, so it can't drift from the total shown on the card. */
+function catalogMonthly(slug: CoachingPlanSlug): string {
+  const plan = getCoachingPlan(slug)
+  if (!plan) return ''
+  return `₹${Math.round(plan.amountPaise / 100 / plan.durationMonths).toLocaleString('en-IN')} a month`
+}
+
 type Goal = {
   slug: string
   label: string
@@ -54,7 +61,7 @@ const GOALS: Goal[] = [
     title: 'The 90 days you keep putting off.',
     length: '90 days',
     days: 90,
-    monthly: '₹666 a month',
+    monthly: catalogMonthly('3_months'),
     update: 'Every 14 days',
     finish: 'Day 90',
     image: '/images/lurvox/offer/hero-fat-loss.webp',
@@ -66,7 +73,7 @@ const GOALS: Goal[] = [
     title: 'Six months to lose fat and build muscle.',
     length: '6 months',
     days: 180,
-    monthly: '₹583 a month',
+    monthly: catalogMonthly('6_months'),
     update: 'Every week',
     finish: 'Month 6',
     image: '/images/lurvox/offer/hero-muscle.webp?v=2',
@@ -78,7 +85,7 @@ const GOALS: Goal[] = [
     title: 'A year of training like an athlete.',
     length: '12 months',
     days: 365,
-    monthly: '₹500 a month',
+    monthly: catalogMonthly('12_months'),
     update: 'Every week',
     finish: 'Month 12',
     image: '/images/lurvox/offer/hero-athletic.webp?v=3',

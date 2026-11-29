@@ -44,10 +44,15 @@ const COMMON_EXERCISE =
 const CUSTOM_EXERCISE =
   /\b(tempo|paused?|deficit|pulses?|isometric|mechanical|complex|flow|combo|circuit|custom|special|unique|meadows?|pendlay|zercher|snatch|turkish|jefferson|copenhagen|renegade|landmine|nordic|sots|anderson|spoto|larsen|elevated|eccentric|half kneeling|tall kneeling|anti rotation|with|coach)\b|\bto\b/i
 
+/** Press and bodyweight names the exact list above misses: "Incline Dumbbell Press", "Burpee", "Band Pull Apart". */
+const COMMON_EXTRA_EXERCISE =
+  /\b((?:incline|decline|overhead|seated|standing|military|arnold)\s+(?:dumbbell |barbell |machine |db |bb )?press|burpees?|russian twists?|hip hinges?|band pull aparts?|pull aparts?|hollow holds?|jumping jacks?|high knees?|skipping|jump rope)\b/i
+
 export function isCommonYouTubeExercise(name: string): boolean {
-  const key = name.toLowerCase().replace(/\s+/g, ' ').trim()
+  // "Push-Up" and "Pull-Up" are the same moves as "Push Up" and "Pull Up".
+  const key = name.toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim()
   if (!key || CUSTOM_EXERCISE.test(key)) return false
-  return COMMON_EXERCISE.test(key)
+  return COMMON_EXERCISE.test(key) || COMMON_EXTRA_EXERCISE.test(key)
 }
 
 export type TrainingDay = {

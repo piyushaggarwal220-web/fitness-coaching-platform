@@ -13,6 +13,7 @@ import { seedPlannerCheckin } from '@/lib/ai/client-planner'
 import { findAiDraftForCheckin, generateWeeklyPlanDraft } from '@/lib/ai/weekly-plan-draft'
 import { persistDraftGenerationStarted } from '@/lib/ai/draft-workflow-log'
 import { sendNotification } from '@/lib/notifications/dispatcher'
+import { triageCheckinPain } from '@/lib/checkin-pain-policy'
 import { fetchCapturedPlanSlug, shouldGenerateChosenWeeklyPlan } from '@/lib/plan-update-cadence'
 import { activatePlan } from '@/lib/plans'
 import { clientCoachNotes, fallbackPublishCoachNotes } from '@/lib/plan-metadata'
@@ -174,6 +175,22 @@ export async function sendCheckinAutoReply(
     .maybeSingle()
 
   if (!coach?.user_id) return { status: 'skipped', reason: 'coach_missing' }
+
+  // Red flags are the only pain case that reaches the coach. Hold the reply, leave the check-in
+  // unreviewed so it stays Pending, and alert the coach. Lower-stakes pain gets an automatic reply.
+  if (triageCheckinPain(checkin) === 'red_flag') {
+    await supabase.from('checkins').update({ auto_reply_at: null }).eq('id', checkin.id)
+    await sendNotification({
+      userId: coach.user_id,
+      type: 'checkin_submitted',
+      title: 'Red flag in a check-in',
+      body: `${profile.name?.trim() || 'A client'} described symptoms that need your review. The auto reply is held.`,
+      actionUrl: `/coach/checkin/${checkin.id}`,
+      metadata: { checkinId: checkin.id, redFlag: true },
+      idempotencyKey: `red-flag:${checkin.id}`,
+    })
+    return { status: 'skipped', reason: 'red_flag_held' }
+  }
 
   let resolved: Awaited<ReturnType<typeof resolveReply>>
   try {

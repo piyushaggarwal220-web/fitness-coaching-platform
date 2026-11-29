@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { ClientShell } from '@/components/ui/ClientShell';
@@ -32,6 +32,7 @@ export default function MidWeekCheckinPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const errorRef = useRef<HTMLDivElement | null>(null);
   const [success, setSuccess] = useState('');
   const [available, setAvailable] = useState(false);
   const [unavailableReason, setUnavailableReason] = useState('');
@@ -91,6 +92,7 @@ export default function MidWeekCheckinPage() {
     const validationError = validateMidWeekForm(form);
     if (validationError) {
       setError(validationError);
+      requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
       return;
     }
 
@@ -163,7 +165,7 @@ export default function MidWeekCheckinPage() {
         <h1 style={styles.title}>{brandTitle('Mid-Week Check-In')}</h1>
         <p style={styles.subtitle}>Day 3 adherence check — how well are you sticking to the plan?</p>
 
-        {error && <div style={styles.error}>{error}</div>}
+        {error && <div ref={errorRef} style={styles.error}>{error}</div>}
         {success && <SuccessState message={success} />}
 
         <form onSubmit={handleSubmit}>

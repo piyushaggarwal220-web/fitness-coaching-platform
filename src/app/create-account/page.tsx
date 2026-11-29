@@ -16,27 +16,24 @@ const marketingBaseUrl = resolveMarketingBaseUrl()
 
 function CreateAccountForm() {
   const searchParams = useSearchParams()
-  const token = searchParams.get('token')?.trim() ?? ''
-  const queryEmail = searchParams.get('email')?.trim() ?? ''
-  const queryPaymentId = searchParams.get('paymentId')?.trim() ?? ''
+  // Older emails and redirects put ?token= in the URL. It moves into a cookie, then the URL is cleaned.
+  const legacyToken = searchParams.get('token')?.trim() ?? ''
 
   const [name, setName] = useState('')
-  const [email, setEmail] = useState(queryEmail)
-  const [paymentId, setPaymentId] = useState(queryPaymentId)
+  const [email, setEmail] = useState('')
+  const [paymentId, setPaymentId] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [planName, setPlanName] = useState('')
   const [planSlug, setPlanSlug] = useState('')
   const [loading, setLoading] = useState(false)
-  const [lookingUp, setLookingUp] = useState(Boolean(token))
+  const [lookingUp, setLookingUp] = useState(true)
   const [error, setError] = useState('')
   const [accountReady, setAccountReady] = useState(false)
-  const [mode, setMode] = useState<'token' | 'receipt'>(token ? 'token' : 'receipt')
-  const signInHref = `/login?${new URLSearchParams({
-    ...(email ? { email } : {}),
-    setup: '1',
-  }).toString()}`
-  const forgotHref = `/forgot-password?${new URLSearchParams(email ? { email } : {}).toString()}`
+  // The setup cookie decides the mode. Without it, the page shows the receipt form.
+  const [mode, setMode] = useState<'token' | 'receipt'>('receipt')
+  const signInHref = '/login?setup=1'
+  const forgotHref = '/forgot-password'
 
   useEffect(() => {
     try {
@@ -48,22 +45,27 @@ function CreateAccountForm() {
   }, [])
 
   useEffect(() => {
-    if (!token) {
-      setLookingUp(false)
+    if (legacyToken) {
+      window.location.replace(`/api/payment/claim-start?token=${encodeURIComponent(legacyToken)}`)
       return
     }
 
     let cancelled = false
     const run = async () => {
-      setLookingUp(true)
       setError('')
       try {
         const res = await fetch('/api/payment/claim-lookup', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token }),
+          body: JSON.stringify({}),
         })
-        const data = await res.json()
+        const data = await res.json().catch(() => ({}))
+        if (cancelled) return
+        // No setup cookie: this is a receipt visit, not an error.
+        if (res.status === 404 && data.code === 'no_claim') {
+          setMode('receipt')
+          return
+        }
         if (!res.ok || !data.success) {
           throw new Error(data.error ?? 'This setup link is invalid')
         }
@@ -90,7 +92,7 @@ function CreateAccountForm() {
     return () => {
       cancelled = true
     }
-  }, [token])
+  }, [legacyToken])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -108,8 +110,8 @@ function CreateAccountForm() {
     setLoading(true)
     try {
       const payload =
-        mode === 'token' && token
-          ? { token, password, name }
+        mode === 'token'
+          ? { password, name }
           : { email, paymentId, password, name }
 
       const res = await fetch('/api/payment/claim', {

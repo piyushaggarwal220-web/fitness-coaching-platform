@@ -123,7 +123,7 @@ export async function activatePlan(
 ): Promise<{ error: string | null }> {
   const { data: client, error: clientError } = await supabase
     .from('profiles')
-    .select('onboarding_complete, onboarding_completed_at, terms_accepted_at, coach_id, payment_confirmed, access_source, subscription_expires_at, sleep_duration, onboarding_data')
+    .select('onboarding_complete, onboarding_completed_at, terms_accepted_at, coach_id, payment_confirmed, access_source, subscription_expires_at, sleep_duration, onboarding_data, injuries, medical_notes')
     .eq('id', plan.client_id)
     .maybeSingle()
 

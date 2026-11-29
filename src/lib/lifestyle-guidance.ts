@@ -4,13 +4,21 @@ import {
   extractStepCount,
   formatStepsOnlyCardio,
 } from '@/lib/ai/cardio-steps'
-import { buildCardioPlanText, cardioTierFromSource, tierKeepsSteps } from '@/lib/ai/cardio-tiers'
+import {
+  buildCardioPlanText,
+  cardioTierFromSource,
+  hasElevatedCardioLine,
+  hasLowerLimbJointLimit,
+  tierKeepsSteps,
+} from '@/lib/ai/cardio-tiers'
 import { encodePlanMeta, parsePlanMeta, stripPlanMeta } from '@/lib/plan-metadata'
 
 export const SLEEP_WATER_HEADER = 'Sleep and water'
 
 export type LifestyleGuidanceProfile = {
   sleep_duration?: string | null
+  injuries?: string | null
+  medical_notes?: string | null
   onboarding_data?: {
     training?: {
       cardioTime?: string | null
@@ -119,14 +127,19 @@ export function applyLifestyleGuidance(
   const habit = profile.onboarding_data?.lifestyle?.dailySteps
   const existingSteps = extractStepCount(plan.cardio_plan)
   const tier = cardioTierFromSource(profile)
-  // Clients who answered the cardio-time question keep their elevated cardio lines on publish.
-  const addedSteps = (tier == null || tierKeepsSteps(tier)) && existingSteps == null
-  const cardio_plan = tier
-    ? buildCardioPlanText(
-        tier,
-        tierKeepsSteps(tier) ? (existingSteps ?? defaultDailyStepTarget(habit)) : null
-      )
-    : formatStepsOnlyCardio(existingSteps ?? defaultDailyStepTarget(habit))
+  const keepsSteps = tier == null || tierKeepsSteps(tier)
+  const addedSteps = keepsSteps && existingSteps == null
+  // A tier client whose cardio already has the elevated line keeps that text on publish,
+  // so coach edits are not overwritten. The rebuild only runs when the line is missing
+  // or the steps line does not match the tier.
+  const stepsMatchTier = tier == null ? true : keepsSteps ? existingSteps != null : existingSteps == null
+  const keepExistingCardio = tier != null && hasElevatedCardioLine(plan.cardio_plan) && stepsMatchTier
+  const lowImpact = hasLowerLimbJointLimit(profile)
+  const cardio_plan = keepExistingCardio
+    ? (plan.cardio_plan ?? '')
+    : tier
+      ? buildCardioPlanText(tier, keepsSteps ? (existingSteps ?? defaultDailyStepTarget(habit)) : null, lowImpact)
+      : formatStepsOnlyCardio(existingSteps ?? defaultDailyStepTarget(habit))
 
   const beforeNotes = plan.coach_notes ?? ''
   const coach_notes = withSleepWaterGuidance(beforeNotes, profile)

@@ -1,4 +1,6 @@
+import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
+import { CLAIM_COOKIE } from '@/lib/payments/claim-cookie'
 import { claimPurchaseWithPassword } from '@/lib/payments/fulfillment'
 import { consumeCheckoutIntakeBasicsForUser } from '@/lib/payments/checkout-intake-basics'
 import { logPurchaseStep } from '@/lib/payments/purchase-flow-log'
@@ -29,7 +31,9 @@ export async function POST(request: Request) {
     )
   }
 
-  const hasToken = Boolean(body.token?.trim())
+  const cookieStore = await cookies()
+  const token = body.token?.trim() || cookieStore.get(CLAIM_COOKIE)?.value?.trim() || ''
+  const hasToken = Boolean(token)
   const hasReceipt = Boolean(body.email?.trim() && body.paymentId?.trim())
   if (!hasToken && !hasReceipt) {
     return NextResponse.json(
@@ -43,19 +47,19 @@ export async function POST(request: Request) {
 
   try {
     const result = await claimPurchaseWithPassword({
-      token: body.token,
+      token: token || undefined,
       email: body.email,
       paymentId: body.paymentId,
       password,
       name: body.name,
     })
+    // The setup token is single-use. Clear it once the claim succeeds.
+    if (hasToken) cookieStore.delete(CLAIM_COOKIE)
 
     if (result.alreadyClaimed) {
       const session = await establishPurchaseSession(result.email, password)
-      const loginParams = new URLSearchParams({
-        email: result.email,
-        setup: '1',
-      })
+      // The login URL carries no email: pages reach Meta through the pixel.
+      const loginParams = new URLSearchParams({ setup: '1' })
       if (session.ok) {
         return NextResponse.json({
           success: true,
