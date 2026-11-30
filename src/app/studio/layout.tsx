@@ -1,6 +1,12 @@
-import { Inter } from 'next/font/google'
+import localFont from 'next/font/local'
 
-const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--st-inter' })
+// Self-hosted (variable font, latin subset) so builds do not depend on fetching Google Fonts.
+const inter = localFont({
+  src: '../../fonts/inter-latin-wght-normal.woff2',
+  weight: '100 900',
+  display: 'swap',
+  variable: '--st-inter',
+})
 
 export default function StudioLayout({ children }: { children: React.ReactNode }) {
   return (

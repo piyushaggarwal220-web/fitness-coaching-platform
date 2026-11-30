@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import "@/components/dev/dev-panel.css";
 import { DevPanelRoot } from "@/components/dev/DevPanelRoot";
@@ -17,11 +17,12 @@ import { PHONE_VIEWPORT_BOOTSTRAP } from "@/lib/phone-viewport";
 
 initWhatsAppProvider();
 
-const manrope = Manrope({
-  subsets: ["latin"],
+// Self-hosted (variable font, latin subset) so builds do not depend on fetching Google Fonts.
+const manrope = localFont({
+  src: "../fonts/manrope-latin-wght-normal.woff2",
   variable: "--font-inter",
   display: "swap",
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "200 800",
 });
 
 export const metadata: Metadata = {
