@@ -41,6 +41,7 @@ import {
   parsePlatformUnlockSku,
   PLATFORM_UNLOCK_META,
 } from '@/lib/payments/platform-unlock-catalog'
+import { resolveWebhookNotes } from '@/lib/payments/webhook-notes'
 import { getOrderPolicyAcknowledgement } from '@/lib/payments/policy-acknowledgement'
 import { isCurrentPolicyAcknowledgement } from '@/lib/policies'
 
@@ -235,19 +236,30 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, ignored: true, status: payment.status })
     }
 
-    let notes: Record<string, string> = {
-      ...(payment.notes ?? {}),
-      ...(entity?.notes ?? {}),
-    }
-
+    // Order notes are written by our server. Payment/entity notes come from the customer's
+    // browser and must never override or add to them when an order exists.
+    let orderNotes: Record<string, string> | null = null
     if (payment.order_id) {
       try {
         const order = await fetchRazorpayOrder(payment.order_id)
-        notes = { ...(order.notes ?? {}), ...notes }
-      } catch {
-        // Notes on payment alone may be enough
+        orderNotes = order.notes ?? {}
+      } catch (err) {
+        // Fail closed so Razorpay retries, rather than trusting customer-set payment notes.
+        logPurchaseStep('webhook_failed', {
+          reason: 'order_fetch_failed',
+          paymentId,
+          orderId: payment.order_id,
+          error: err instanceof Error ? err.message : String(err),
+        })
+        return NextResponse.json({ success: false, error: 'Order lookup failed' }, { status: 503 })
       }
     }
+    const notes = resolveWebhookNotes({
+      hasOrder: Boolean(payment.order_id),
+      orderNotes,
+      paymentNotes: payment.notes,
+      entityNotes: entity?.notes,
+    })
 
     const planSlug = notes.plan_slug
     if (isPlatformUnlockOrder(notes)) {
