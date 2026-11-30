@@ -41,8 +41,8 @@ export async function loadClientPaidPurchases(
 }
 
 /**
- * Above ₹500, the client is assigned to Piyush and uses coach chat only.
- * At ₹500 or below, they stay on Smart Coach. Their assigned coach is left as-is.
+ * Every coaching purchase is assigned to Piyush and uses coach chat only.
+ * Clients whose purchases don't count (add-on only, fully refunded) are left as they are.
  */
 export async function applyPaidCoachRouting(
   admin: SupabaseClient,

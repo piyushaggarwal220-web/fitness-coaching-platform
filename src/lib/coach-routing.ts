@@ -7,8 +7,8 @@ import {
 } from '@/lib/coach-service'
 
 /**
- * ₹500. This amount or less stays on Smart Coach.
- * Anything above it is coach chat only. The AI does not talk to that client.
+ * Legacy ₹500 split. Kept only for the one-off backfill script. New purchases always get
+ * human coach chat (see purchasesQualifyForPiyushHumanCoach).
  */
 export const SMART_COACH_MAX_PAISE = 50_000
 
@@ -43,8 +43,19 @@ export function paidAmountQualifiesForPiyushHumanCoach(paise: number): boolean {
   return paise > SMART_COACH_MAX_PAISE
 }
 
+/**
+ * Every coaching purchase gets human coach chat (Piyush). LURVOX only sells human chat now,
+ * so the old ₹500 Smart Coach split no longer applies to new buyers.
+ * Add-ons and fully refunded purchases do not count.
+ */
 export function purchasesQualifyForPiyushHumanCoach(rows: PaidCoachPurchase[]): boolean {
-  return paidAmountQualifiesForPiyushHumanCoach(maxCapturedPaidPaise(rows))
+  return rows.some((row) => {
+    const status = (row.status || '').toLowerCase()
+    if (status !== 'captured' && status !== 'redeemed') return false
+    if ((row.subscription_status || '').toLowerCase() === 'refunded') return false
+    if (isCoachRoutingAddonSlug(row.plan_slug)) return false
+    return true
+  })
 }
 
 export function clientChatNavLabel(profile: CoachServiceProfile | null | undefined): string {

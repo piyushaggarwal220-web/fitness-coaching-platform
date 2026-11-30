@@ -29,8 +29,8 @@ export function usesHumanCoach(profile: CoachServiceProfile | null | undefined):
 }
 
 /**
- * Nobody gets both chats. Above ₹500 the client only has coach chat.
- * At ₹500 or below they only have Smart Coach.
+ * Nobody gets both chats. New coaching purchases get coach chat (Piyush).
+ * Older clients keep whichever chat they were assigned.
  */
 export function clientHasDualChat(_profile: CoachServiceProfile | null | undefined): boolean {
   return false

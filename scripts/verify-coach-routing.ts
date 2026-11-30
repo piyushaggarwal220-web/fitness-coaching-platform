@@ -42,10 +42,35 @@ assert.equal(
   purchasesQualifyForPiyushHumanCoach([{ status: 'captured', amount_paise: 89900, plan_slug: '3_months' }]),
   true
 )
+// New rule: every coaching purchase gets human coach chat, including cheap offers.
 assert.equal(
   purchasesQualifyForPiyushHumanCoach([{ status: 'captured', amount_paise: 49900, plan_slug: 'offer_1_month' }]),
+  true
+)
+assert.equal(
+  purchasesQualifyForPiyushHumanCoach([{ status: 'redeemed', amount_paise: 0, plan_slug: '3_months' }]),
+  true
+)
+assert.equal(
+  purchasesQualifyForPiyushHumanCoach([
+    { status: 'captured', amount_paise: 34900, plan_slug: 'exercise_library' },
+    { status: 'captured', amount_paise: 6900, plan_slug: 'unlock_video' },
+  ]),
   false
 )
+assert.equal(
+  purchasesQualifyForPiyushHumanCoach([
+    {
+      status: 'captured',
+      amount_paise: 89900,
+      refunded_amount_paise: 89900,
+      subscription_status: 'refunded',
+      plan_slug: '3_months',
+    },
+  ]),
+  false
+)
+assert.equal(purchasesQualifyForPiyushHumanCoach([]), false)
 assert.equal(
   maxCapturedPaidPaise([
     { status: 'captured', amount_paise: 59900 },
