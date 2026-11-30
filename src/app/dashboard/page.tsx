@@ -448,7 +448,7 @@ export default function Dashboard() {
       Number.isFinite(weeklySubmittedMs)
         ? formatCoachingDateTime(new Date(weeklySubmittedMs + UPDATED_PLAN_READY_WITHIN_MS))
         : null,
-    overdue: Number.isFinite(weeklySubmittedMs) && Date.now() >= weeklySubmittedMs + UPDATED_PLAN_READY_WITHIN_MS,
+    overdue: Number.isFinite(weeklySubmittedMs) && scheduleNow.getTime() >= weeklySubmittedMs + UPDATED_PLAN_READY_WITHIN_MS,
   })
 
   const upcomingCheckin = dueCheckin ?? checkinSchedule?.nextCheckin ?? null
