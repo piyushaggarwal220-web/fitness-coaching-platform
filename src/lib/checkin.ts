@@ -5,6 +5,7 @@ import type {
   MidWeekCheckinFormData,
   WeeklyCheckinFormData,
 } from '@/types/database'
+import { parseCardioTier } from '@/lib/ai/cardio-tiers'
 import {
   convertHeicFileToJpeg,
   isHeicLike,
@@ -88,6 +89,7 @@ export const INITIAL_WEEKLY_FORM: WeeklyCheckinFormData = {
   digestion: '',
   pain_injuries: '',
   cardio_completed: '',
+  cardio_time: '',
   additional_notes: '',
   workout_split_preference: 'keep',
   workout_difficulty: 'keep',
@@ -134,41 +136,91 @@ export function areProgressPhotosOptional(gender: string | null | undefined): bo
   )
 }
 
-export function validateWeeklyCheckinForm(
+export const WEEKLY_CHECKIN_SECTIONS = ['measurements', 'scores', 'progress', 'photos'] as const
+export type WeeklyCheckinSection = (typeof WEEKLY_CHECKIN_SECTIONS)[number]
+
+type WeeklyCheckinPhotos = { front: File | null; side: File | null; back: File | null }
+type WeeklyCheckinOptions = { gender?: string | null; requirePlanChoice?: boolean }
+
+function requireText(value: string, message: string): string | null {
+  return value.trim() ? null : message
+}
+
+/** First missing answer on one Sunday check-in step. Sliders already have a number, so they count as answered. */
+export function validateWeeklyCheckinSection(
+  section: WeeklyCheckinSection,
   data: WeeklyCheckinFormData,
-  photos: { front: File | null; side: File | null; back: File | null },
-  options?: { gender?: string | null; requirePlanChoice?: boolean }
+  photos: WeeklyCheckinPhotos,
+  options?: WeeklyCheckinOptions
 ): string | null {
-  if (!data.weight || Number(data.weight) <= 0) return 'Scroll to select your weight.'
-  if (!data.chest || Number(data.chest) <= 0) return 'Scroll to select your chest measurement.'
-  if (!data.thigh || Number(data.thigh) <= 0) return 'Scroll to select your thigh measurement.'
-  if (!data.navel || Number(data.navel) <= 0) return 'Scroll to select your belly (navel) measurement.'
-  if (!isScoreValid(data.diet_adherence)) return 'Diet adherence must be between 1 and 10.'
-  if (!isScoreValid(data.workout_adherence)) return 'Workout adherence must be between 1 and 10.'
-  if (!isDaysValid(data.days_followed_diet, 7)) return 'How many of the last 7 days did you follow the diet? (0–7)'
-  if (!isDaysValid(data.days_followed_workout, 7)) return 'How many of the last 7 days did you train? (0–7)'
-  if (!isDaysValid(data.days_followed_sleep, 7)) return 'How many of the last 7 days did you sleep well? (0–7)'
-  if (!isDaysValid(data.days_followed_water, 7)) return 'How many of the last 7 days did you hit your water? (0–7)'
-  if (!isDaysValid(data.days_followed_steps, 7)) return 'How many of the last 7 days did you hit your steps? (0–7)'
-  if (!isScoreValid(data.energy_level)) return 'Energy must be between 1 and 10.'
-  if (!isScoreValid(data.sleep_quality)) return 'Sleep must be between 1 and 10.'
-  if (!isScoreValid(data.stress_level)) return 'Stress must be between 1 and 10.'
-  if (!isScoreValid(data.hunger_level)) return 'Hunger must be between 1 and 10.'
-  if (!isScoreValid(data.motivation_level)) return 'Motivation must be between 1 and 10.'
-  if (!isScoreValid(data.progress_rating)) return 'Rate your progress between 1 and 10.'
-  if (!data.progress_notes.trim()) return 'Describe your progress compared to last week.'
-  if (!data.workout_split_preference) return 'Choose whether to keep or change your workout split.'
-  if (
-    options?.requirePlanChoice &&
-    data.wants_plan_update !== 'yes' &&
-    data.wants_plan_update !== 'no'
-  ) {
-    return 'Choose whether you want a new plan this week.'
+  if (section === 'measurements') {
+    if (!data.weight || Number(data.weight) <= 0) return 'Scroll to select your weight.'
+    if (!data.chest || Number(data.chest) <= 0) return 'Scroll to select your chest measurement.'
+    if (!data.thigh || Number(data.thigh) <= 0) return 'Scroll to select your thigh measurement.'
+    if (!data.navel || Number(data.navel) <= 0) return 'Scroll to select your belly (navel) measurement.'
+    if (
+      options?.requirePlanChoice &&
+      data.wants_plan_update !== 'yes' &&
+      data.wants_plan_update !== 'no'
+    ) {
+      return 'Choose whether you want a new plan this week.'
+    }
+    return null
   }
+
+  if (section === 'scores') {
+    if (!isScoreValid(data.diet_adherence)) return 'Diet adherence must be between 1 and 10.'
+    if (!isScoreValid(data.workout_adherence)) return 'Workout adherence must be between 1 and 10.'
+    if (!isDaysValid(data.days_followed_diet, 7)) return 'How many of the last 7 days did you follow the diet? (0–7)'
+    if (!isDaysValid(data.days_followed_workout, 7)) return 'How many of the last 7 days did you train? (0–7)'
+    if (!isDaysValid(data.days_followed_sleep, 7)) return 'How many of the last 7 days did you sleep well? (0–7)'
+    if (!isDaysValid(data.days_followed_water, 7)) return 'How many of the last 7 days did you hit your water? (0–7)'
+    if (!isDaysValid(data.days_followed_steps, 7)) return 'How many of the last 7 days did you hit your steps? (0–7)'
+    if (!isScoreValid(data.energy_level)) return 'Energy must be between 1 and 10.'
+    if (!isScoreValid(data.sleep_quality)) return 'Sleep must be between 1 and 10.'
+    if (!isScoreValid(data.stress_level)) return 'Stress must be between 1 and 10.'
+    if (!isScoreValid(data.hunger_level)) return 'Hunger must be between 1 and 10.'
+    if (!isScoreValid(data.motivation_level)) return 'Motivation must be between 1 and 10.'
+    const digestion = requireText(data.digestion, 'Tell us how your digestion has been. Write "none" if it is fine.')
+    if (digestion) return digestion
+    const pain = requireText(data.pain_injuries, 'Tell us about pain or injuries. Write "none" if you have none.')
+    if (pain) return pain
+    const cardioDone = requireText(
+      data.cardio_completed,
+      'Tell us what cardio you completed. Write "none" if you did none.'
+    )
+    if (cardioDone) return cardioDone
+    if (!parseCardioTier(data.cardio_time)) return 'Choose how much time you can give to extra cardio.'
+    const notes = requireText(data.additional_notes, 'Add a note for your coach. Write "none" if you have nothing else.')
+    if (notes) return notes
+    if (!data.workout_split_preference) return 'Choose whether to keep or change your workout split.'
+    if (!data.workout_intensity) return 'Choose how hard each set should feel.'
+    if (!data.workout_volume) return 'Choose how much work you want.'
+    return null
+  }
+
+  if (section === 'progress') {
+    if (!isScoreValid(data.progress_rating)) return 'Rate your progress between 1 and 10.'
+    if (!data.progress_notes.trim()) return 'Describe your progress compared to last week.'
+    return null
+  }
+
   if (areProgressPhotosOptional(options?.gender)) return null
   if (!photos.front) return 'Front progress photo is required.'
   if (!photos.side) return 'Side progress photo is required.'
   if (!photos.back) return 'Back progress photo is required.'
+  return null
+}
+
+export function validateWeeklyCheckinForm(
+  data: WeeklyCheckinFormData,
+  photos: WeeklyCheckinPhotos,
+  options?: WeeklyCheckinOptions
+): string | null {
+  for (const section of WEEKLY_CHECKIN_SECTIONS) {
+    const error = validateWeeklyCheckinSection(section, data, photos, options)
+    if (error) return error
+  }
   return null
 }
 

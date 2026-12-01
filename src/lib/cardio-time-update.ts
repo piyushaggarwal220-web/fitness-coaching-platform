@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { applyCardioTierToText, type CardioTier } from '@/lib/ai/cardio-tiers'
+import { applyCardioTierToText, parseCardioTier, type CardioTier } from '@/lib/ai/cardio-tiers'
 import { AI_DRAFT_DELIVERY_STATE, activatePlan, getNextPlanVersion } from '@/lib/plans'
 
 type OnboardingData = {
@@ -32,7 +32,8 @@ export type CardioTimeSaveResult =
 export async function saveCardioTimeAnswer(
   admin: SupabaseClient,
   userId: string,
-  tier: CardioTier
+  tier: CardioTier,
+  options?: { allowUpdate?: boolean }
 ): Promise<CardioTimeSaveResult> {
   const { data: profile, error: profileError } = await admin
     .from('profiles')
@@ -43,8 +44,12 @@ export async function saveCardioTimeAnswer(
   if (!profile) return { ok: false, error: 'Profile not found.' }
 
   const data = (profile.onboarding_data ?? null) as OnboardingData
-  if (data?.training && (data.training as { cardioTime?: string | null }).cardioTime) {
-    // Answer already saved (e.g. a stale second tap). Do not overwrite it.
+  const existing = parseCardioTier((data?.training as { cardioTime?: string | null } | undefined)?.cardioTime)
+  if (existing && !options?.allowUpdate) {
+    // Dashboard prompt is one-time. A second tap must not overwrite the saved tier.
+    return { ok: true, alreadyAnswered: true, republished: false, planId: null }
+  }
+  if (existing === tier) {
     return { ok: true, alreadyAnswered: true, republished: false, planId: null }
   }
 

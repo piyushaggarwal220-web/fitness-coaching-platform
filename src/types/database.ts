@@ -677,6 +677,8 @@ export type WeeklyCheckinFormData = {
   digestion: string
   pain_injuries: string
   cardio_completed: string
+  /** plenty | limited | none. Empty until the client picks one. */
+  cardio_time: '' | 'plenty' | 'limited' | 'none'
   additional_notes: string
   /** keep | change_system | full_body | upper_lower | ppl */
   workout_split_preference: string

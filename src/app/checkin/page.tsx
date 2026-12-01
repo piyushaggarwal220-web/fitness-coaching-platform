@@ -19,7 +19,9 @@ import {
   areProgressPhotosOptional,
   uploadCheckinPhoto,
   validateWeeklyCheckinForm,
+  validateWeeklyCheckinSection,
 } from '@/lib/checkin';
+import { CARDIO_TIME_OPTIONS } from '@/lib/onboarding';
 import { getCheckinUnavailableReason, isCheckinAvailableToday } from '@/lib/checkin-schedule';
 import { offersSundayPlanChoice } from '@/lib/plan-update-cadence';
 import { brandTitle } from '@/lib/brand';
@@ -198,12 +200,15 @@ export default function CheckinPage() {
   const progress = ((sectionIndex + 1) / SECTIONS.length) * 100;
 
   const planChoiceRequired = offersSundayPlanChoice(planSlug);
-  const planChoiceMissing =
-    planChoiceRequired && form.wants_plan_update !== 'yes' && form.wants_plan_update !== 'no';
+  const photosOptional = areProgressPhotosOptional(profile?.gender);
 
   const goNext = () => {
-    if (currentSection === 'measurements' && planChoiceMissing) {
-      setError('Choose whether you want a new plan this week.');
+    const sectionError = validateWeeklyCheckinSection(currentSection, form, photos, {
+      gender: profile?.gender,
+      requirePlanChoice: planChoiceRequired,
+    });
+    if (sectionError) {
+      setError(sectionError);
       return;
     }
     const idx = SECTIONS.indexOf(currentSection);
@@ -220,8 +225,6 @@ export default function CheckinPage() {
       setCurrentSection(SECTIONS[idx - 1]);
     }
   };
-
-  const photosOptional = areProgressPhotosOptional(profile?.gender)
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -286,10 +289,11 @@ export default function CheckinPage() {
           motivation_level: Number(form.motivation_level),
           progress_rating: Number(form.progress_rating),
           progress_notes: form.progress_notes.trim(),
-          digestion: form.digestion || null,
-          pain_injuries: form.pain_injuries || null,
-          cardio_completed: form.cardio_completed || null,
-          additional_notes: form.additional_notes || null,
+          digestion: form.digestion.trim(),
+          pain_injuries: form.pain_injuries.trim(),
+          cardio_completed: form.cardio_completed.trim(),
+          cardio_time: form.cardio_time,
+          additional_notes: form.additional_notes.trim(),
           workout_split_preference: form.workout_split_preference || 'keep',
           workout_difficulty: form.workout_difficulty || 'keep',
           workout_intensity: form.workout_intensity || 'decide',
@@ -505,20 +509,32 @@ export default function CheckinPage() {
             <Slider label="Stress" name="stress_level" value={form.stress_level || '5'} onChange={handleChange} />
             <Slider label="Hunger" name="hunger_level" value={form.hunger_level || '5'} onChange={handleChange} />
             <Slider label="Motivation" name="motivation_level" value={form.motivation_level || '5'} onChange={handleChange} />
-            <Input label="Digestion" name="digestion" value={form.digestion} onChange={handleChange} placeholder="How has digestion been?" />
-            <TextArea label="Pain / injuries" name="pain_injuries" value={form.pain_injuries} onChange={handleChange} rows={2} placeholder="Any pain or injuries this week?" />
-            <Input label="Cardio completed" name="cardio_completed" value={form.cardio_completed} onChange={handleChange} placeholder="e.g. 3 sessions, 45 min total" />
-            <TextArea label="Additional notes" name="additional_notes" value={form.additional_notes} onChange={handleChange} rows={3} placeholder="Wins, struggles, questions..." />
+            <Input label="Digestion *" name="digestion" value={form.digestion} onChange={handleChange} placeholder='How has digestion been? Write "none" if it is fine.' required />
+            <TextArea label="Pain / injuries *" name="pain_injuries" value={form.pain_injuries} onChange={handleChange} rows={2} placeholder='Any pain or injuries this week? Write "none" if you have none.' required />
+            <Input label="Cardio completed *" name="cardio_completed" value={form.cardio_completed} onChange={handleChange} placeholder='e.g. 3 sessions, 45 min total. Write "none" if you did none.' required />
             <ChoiceGroup
-              title="How hard should each set feel?"
-              hint="Optional. This is the weight and how close you go to your limit."
+              title="How much time can you give to extra cardio? *"
+              hint="Extra cardio is on top of your strength training and daily steps. Your plan updates from this answer."
+              options={CARDIO_TIME_OPTIONS}
+              value={form.cardio_time}
+              onChange={(cardio_time) =>
+                setForm((prev) => ({
+                  ...prev,
+                  cardio_time: cardio_time as WeeklyCheckinFormData['cardio_time'],
+                }))
+              }
+            />
+            <TextArea label="Additional notes *" name="additional_notes" value={form.additional_notes} onChange={handleChange} rows={3} placeholder='Wins, struggles, questions. Write "none" if you have nothing else.' required />
+            <ChoiceGroup
+              title="How hard should each set feel? *"
+              hint="Required. This is the weight and how close you go to your limit. Leave it for us is a valid answer."
               options={WORKOUT_INTENSITY_OPTIONS}
               value={form.workout_intensity}
               onChange={(workout_intensity) => setForm((prev) => ({ ...prev, workout_intensity }))}
             />
             <ChoiceGroup
-              title="How much work do you want?"
-              hint="Optional. This is the number of sets, not how heavy they feel."
+              title="How much work do you want? *"
+              hint="Required. This is the number of sets, not how heavy they feel. Leave it for us is a valid answer."
               options={WORKOUT_VOLUME_OPTIONS}
               value={form.workout_volume}
               onChange={(workout_volume) => setForm((prev) => ({ ...prev, workout_volume }))}

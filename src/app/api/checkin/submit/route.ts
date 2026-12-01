@@ -38,6 +38,8 @@ import {
   normalizeWorkoutVolume,
 } from '@/lib/ai/workout-split'
 import { areProgressPhotosOptional } from '@/lib/checkin'
+import { parseCardioTier } from '@/lib/ai/cardio-tiers'
+import { saveCardioTimeAnswer } from '@/lib/cardio-time-update'
 import { coachIdHasClientChat } from '@/lib/coach-service'
 import type { CheckinType } from '@/types/database'
 
@@ -82,6 +84,7 @@ type WeeklyBody = {
   digestion?: string | null
   pain_injuries?: string | null
   cardio_completed?: string | null
+  cardio_time?: string | null
   additional_notes?: string | null
   workout_split_preference?: string | null
   workout_difficulty?: string | null
@@ -136,6 +139,11 @@ function validateBody(body: SubmitBody, options?: { gender?: string | null }): s
   if (!isScore(body.motivation_level)) return 'Invalid motivation level.'
   if (!isScore(body.progress_rating)) return 'Invalid progress rating.'
   if (!body.progress_notes?.trim()) return 'Progress notes are required.'
+  if (!body.digestion?.trim()) return 'Digestion is required.'
+  if (!body.pain_injuries?.trim()) return 'Pain or injuries are required.'
+  if (!body.cardio_completed?.trim()) return 'Cardio completed is required.'
+  if (!parseCardioTier(body.cardio_time)) return 'Choose how much time you can give to extra cardio.'
+  if (!body.additional_notes?.trim()) return 'Additional notes are required.'
   if (!normalizeCheckinSplitPreference(body.workout_split_preference)) {
     return 'Choose whether to keep or change your workout split.'
   }
@@ -316,6 +324,22 @@ export async function POST(request: Request) {
         )
       }
       weeklyPlanChoice = body.wants_plan_update
+    }
+
+    if (body.checkinType === 'weekly') {
+      const tier = parseCardioTier(body.cardio_time)
+      if (!tier) {
+        return NextResponse.json(
+          { success: false, error: 'Choose how much time you can give to extra cardio.' },
+          { status: 400 }
+        )
+      }
+      const cardioSave = await saveCardioTimeAnswer(createAdminClient(), user.id, tier, {
+        allowUpdate: true,
+      })
+      if (!cardioSave.ok) {
+        return NextResponse.json({ success: false, error: cardioSave.error }, { status: 500 })
+      }
     }
 
     let insertRow: Record<string, unknown>

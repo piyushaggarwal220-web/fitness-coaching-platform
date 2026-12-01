@@ -41,4 +41,61 @@ describe('check-in form defaults match what the sliders show', () => {
     const error = validateWeeklyCheckinForm(form, { front: null, side: null, back: null }, { gender: 'female' })
     assert.equal(error, 'Energy must be between 1 and 10.')
   })
+
+  it('weekly: every written question and the cardio choice are required', () => {
+    const photos = { front: null, side: null, back: null }
+    const base = {
+      ...INITIAL_WEEKLY_FORM,
+      weight: '70',
+      chest: '90',
+      thigh: '55',
+      navel: '80',
+      digestion: 'fine',
+      pain_injuries: 'none',
+      cardio_completed: 'none',
+      cardio_time: 'limited' as const,
+      additional_notes: 'none',
+      progress_notes: 'Stronger on squats',
+    }
+    assert.equal(validateWeeklyCheckinForm(base, photos, { gender: 'female' }), null)
+    assert.equal(
+      validateWeeklyCheckinForm({ ...base, cardio_time: '' }, photos, { gender: 'female' }),
+      'Choose how much time you can give to extra cardio.'
+    )
+    assert.equal(
+      validateWeeklyCheckinForm({ ...base, digestion: '   ' }, photos, { gender: 'female' }),
+      'Tell us how your digestion has been. Write "none" if it is fine.'
+    )
+    assert.equal(
+      validateWeeklyCheckinForm({ ...base, pain_injuries: '' }, photos, { gender: 'female' }),
+      'Tell us about pain or injuries. Write "none" if you have none.'
+    )
+    assert.equal(
+      validateWeeklyCheckinForm({ ...base, cardio_completed: '' }, photos, { gender: 'female' }),
+      'Tell us what cardio you completed. Write "none" if you did none.'
+    )
+    assert.equal(
+      validateWeeklyCheckinForm({ ...base, additional_notes: '' }, photos, { gender: 'female' }),
+      'Add a note for your coach. Write "none" if you have nothing else.'
+    )
+  })
+
+  it('weekly: photos stay optional for women and required otherwise', () => {
+    const form = {
+      ...INITIAL_WEEKLY_FORM,
+      weight: '70',
+      chest: '90',
+      thigh: '55',
+      navel: '80',
+      digestion: 'fine',
+      pain_injuries: 'none',
+      cardio_completed: 'none',
+      cardio_time: 'plenty' as const,
+      additional_notes: 'none',
+      progress_notes: 'Clothes fit looser',
+    }
+    const photos = { front: null, side: null, back: null }
+    assert.equal(validateWeeklyCheckinForm(form, photos, { gender: 'female' }), null)
+    assert.equal(validateWeeklyCheckinForm(form, photos, { gender: 'male' }), 'Front progress photo is required.')
+  })
 })
