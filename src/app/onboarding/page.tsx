@@ -1,11 +1,9 @@
 'use client'
 
 import { brandTitle } from '@/lib/brand'
-import { filterFoodIds } from '@/lib/diet/indian-food-plate'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { FoodPlatePicker } from '@/components/onboarding/FoodPlatePicker'
 import { IntakeHelpChat } from '@/components/onboarding/IntakeHelpChat'
 import { OnboardingReview } from '@/components/onboarding/OnboardingReview'
 import { ChipGroup, Field, MultiChipGroup, RadioCards } from '@/components/onboarding/inputs'
@@ -1536,7 +1534,6 @@ function renderStep(
               onChange={(v) =>
                 update({
                   diet_preference: v,
-                  confirmed_foods: filterFoodIds(form.confirmed_foods, v),
                   ...(v !== 'non_vegetarian'
                     ? {
                         chicken_days: '',
@@ -1754,16 +1751,6 @@ function renderStep(
               }
             />
           </Field>
-          {!mealsAreFixed(form.meal_control) && (
-            <FoodPlatePicker
-              dietPreference={form.diet_preference}
-              placeId={form.food_place_id}
-              placeLabel={form.food_place_label}
-              setting={form.food_setting}
-              foods={form.confirmed_foods}
-              onChange={(patch) => update(patch)}
-            />
-          )}
           <Field
             label={mealsAreFixed(form.meal_control) ? 'Breakfast that is served' : 'Typical breakfast'}
             required

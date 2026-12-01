@@ -73,7 +73,8 @@ const shown = askedReviewSections(
 
 assert.ok(shown.includes('Gym stations'), 'Review hides gym stations')
 assert.ok(shown.includes('Monthly food budget'), 'Review hides food budget')
-assert.ok(shown.includes('Foods you eat'), 'Review hides confirmed foods')
+assert.ok(!shown.includes('Foods you eat'), 'Review still shows the state food list')
+assert.ok(!shown.includes('Food place'), 'Review still shows the state or city')
 assert.ok(shown.includes('Food allergies'), 'Review hides allergies')
 assert.ok(shown.includes('Dinner'), 'Review hides dinner')
 assert.ok(shown.includes('Activity level'), 'Review hides activity level')

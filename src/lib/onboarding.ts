@@ -16,7 +16,6 @@ import { inferFitnessGoal } from '@/lib/ai/goal-inference'
 import { invalidateForEvent } from '@/lib/ai/prompt-cache'
 import { evaluateComplexityInputs } from '@/lib/complexity/input-guards'
 import { parseHeightCm, validateHeightCm } from '@/lib/height'
-import { filterFoodIds, formatConfirmedFoods, hasEnoughConfirmedFoods } from '@/lib/diet/indian-food-plate'
 import {
   ALL_PLAN_GOAL_OPTIONS,
   deriveCoachingCategory,
@@ -1175,10 +1174,10 @@ export function buildOnboardingData(
         form.eat_out_weekdays.length > 0 ? normalizeWeekdayList(form.eat_out_weekdays) : null,
       morningDrink: form.morning_drink.trim() || null,
       familyDinner: form.family_dinner || null,
-      foodPlaceId: form.food_place_id || null,
-      foodPlaceLabel: form.food_place_label.trim() || null,
-      foodSetting: form.food_setting === 'home' || form.food_setting === 'city' ? form.food_setting : null,
-      confirmedFoods: filterFoodIds(form.confirmed_foods, form.diet_preference),
+      foodPlaceId: null,
+      foodPlaceLabel: null,
+      foodSetting: null,
+      confirmedFoods: [],
       thaliPhoto: form.thali_photo.trim() || null,
       mealsForTiming:
         options?.mealsForTiming && options.mealsForTiming.length > 0
@@ -1563,9 +1562,6 @@ export function validateOnboardingStep(
     case 17: {
       if (!data.meal_control) return 'Please say whether you can change your meals.'
       const fixed = mealsAreFixed(data.meal_control)
-      if (!fixed && options?.requirePlateDetail !== false && !hasEnoughConfirmedFoods(data.confirmed_foods, data.diet_preference)) {
-        return 'Pick at least 3 foods you actually eat. Search if your city is not listed.'
-      }
       if (!data.breakfast.trim()) {
         return fixed
           ? 'Write what is served for breakfast.'
@@ -1809,15 +1805,6 @@ export function buildReviewSections(
     {
       title: 'Eating pattern',
       items: [
-        {
-          label: 'Food place',
-          value: form.food_place_label.trim()
-            ? `${form.food_place_label.trim()}${form.food_setting === 'city' ? ' · city food' : form.food_setting === 'home' ? ' · home food' : ''}`
-            : form.confirmed_foods.length > 0
-              ? 'Searched foods directly'
-              : 'Not set',
-        },
-        { label: 'Foods you eat', value: formatConfirmedFoods(form.confirmed_foods) || 'Not set' },
         { label: 'Breakfast', value: form.breakfast.trim() || 'Not set' },
         { label: 'Lunch', value: form.lunch.trim() || 'Not set' },
         { label: 'Dinner', value: form.dinner.trim() || 'Not set' },
@@ -1904,6 +1891,7 @@ export const REVIEW_LABEL_STEP: Record<string, number> = {
   'How much work': 8,
   Duration: 8,
   'Preferred time': 8,
+  'Extra cardio time': 8,
   Equipment: 9,
   'Gym stations': 9,
   'Heaviest dumbbells': 9,
@@ -1938,8 +1926,6 @@ export const REVIEW_LABEL_STEP: Record<string, number> = {
   'Monthly food budget': 16,
   'Cooking ability': 16,
   'Diet notes / exceptions': 14,
-  'Food place': 17,
-  'Foods you eat': 17,
   Breakfast: 17,
   Lunch: 17,
   Dinner: 18,

@@ -61,30 +61,36 @@ assert.equal(hasEnoughConfirmedFoods(['roti', 'dal', 'chicken_curry'], 'vegetari
 const form = {
   ...INITIAL_ONBOARDING_FORM,
   diet_preference: 'vegetarian',
+  meal_control: 'flexible',
   breakfast: '2 idlis',
   lunch: '1 plate rice and sambar',
   staple: 'rice',
   who_cooks: 'self',
-  eat_out_days: '1',
+  eat_out_days: '0',
   confirmed_foods: ['idli', 'rice', 'sambar', 'chicken_curry'],
 }
-assert.match(
-  String(validateOnboardingStep(17, { ...form, confirmed_foods: ['idli'] })),
-  /at least 3 foods/
-)
+assert.equal(validateOnboardingStep(17, { ...form, confirmed_foods: ['idli'] }), null)
 assert.equal(validateOnboardingStep(17, form), null)
 
 const saved = buildOnboardingData(form, 17)
-assert.deepEqual(saved.eatingPattern?.confirmedFoods, ['idli', 'rice', 'sambar'])
+assert.deepEqual(saved.eatingPattern?.confirmedFoods, [])
+assert.equal(saved.eatingPattern?.foodPlaceId ?? null, null)
 assert.equal(filterFoodIds(['chicken_curry'], 'vegetarian').length, 0)
 
 const profile = {
   diet_preference: 'vegetarian',
-  onboarding_data: saved,
+  onboarding_data: {
+    ...saved,
+    eatingPattern: {
+      ...saved.eatingPattern,
+      confirmedFoods: ['idli', 'rice', 'sambar'],
+      foodPlaceLabel: 'Hyderabad',
+    },
+  },
 } as OnboardingProfile
 const constraints = buildDietHardConstraintsSection(profile)
-assert.match(constraints, /Idli/)
-assert.match(constraints, /Sambar/)
-assert.doesNotMatch(constraints, /Chicken curry/)
+assert.doesNotMatch(constraints, /Confirmed foods/)
+assert.doesNotMatch(constraints, /Hyderabad/)
+assert.doesNotMatch(constraints, /Idli/)
 
 console.log('Diet food plate checks passed.')
