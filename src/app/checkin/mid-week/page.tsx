@@ -101,30 +101,50 @@ export default function MidWeekCheckinPage() {
     setSuccess('');
 
     try {
-      const res = await fetch('/api/checkin/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          checkinType: 'mid_week',
-          diet_adherence: Number(form.diet_adherence),
-          workout_adherence: Number(form.workout_adherence),
-          days_followed_diet: Number(form.days_followed_diet),
-          days_followed_workout: Number(form.days_followed_workout),
-          days_followed_sleep: Number(form.days_followed_sleep),
-          days_followed_water: Number(form.days_followed_water),
-          days_followed_steps: Number(form.days_followed_steps),
-          energy_level: Number(form.energy_level),
-          sleep_quality: Number(form.sleep_quality),
-          stress_level: Number(form.stress_level),
-          hunger_level: Number(form.hunger_level),
-          adherence_wins: form.adherence_wins.trim(),
-          adherence_struggles: form.adherence_struggles.trim(),
-          pain_injuries: form.pain_injuries || null,
-          questions_for_coach: form.questions_for_coach || null,
-          additional_comments: form.additional_comments || null,
-        }),
-      });
+      const submitBody = JSON.stringify({
+        checkinType: 'mid_week',
+        diet_adherence: Number(form.diet_adherence),
+        workout_adherence: Number(form.workout_adherence),
+        days_followed_diet: Number(form.days_followed_diet),
+        days_followed_workout: Number(form.days_followed_workout),
+        days_followed_sleep: Number(form.days_followed_sleep),
+        days_followed_water: Number(form.days_followed_water),
+        days_followed_steps: Number(form.days_followed_steps),
+        energy_level: Number(form.energy_level),
+        sleep_quality: Number(form.sleep_quality),
+        stress_level: Number(form.stress_level),
+        hunger_level: Number(form.hunger_level),
+        adherence_wins: form.adherence_wins.trim(),
+        adherence_struggles: form.adherence_struggles.trim(),
+        pain_injuries: form.pain_injuries || null,
+        questions_for_coach: form.questions_for_coach || null,
+        additional_comments: form.additional_comments || null,
+      })
+      const postSubmit = () =>
+        fetch('/api/checkin/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: submitBody,
+        })
+
+      let res: Response
+      try {
+        res = await postSubmit()
+      } catch {
+        await new Promise((r) => setTimeout(r, 800))
+        try {
+          res = await postSubmit()
+        } catch (retryErr) {
+          const msg = retryErr instanceof Error ? retryErr.message : String(retryErr)
+          if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
+            throw new Error(
+              'Connection dropped while saving your check-in. Check your signal and tap Submit again.'
+            )
+          }
+          throw retryErr
+        }
+      }
 
       const parsed = await readApiJson<{ success?: boolean; error?: string }>(res)
       if (!parsed.ok) throw new Error(parsed.error)
@@ -137,7 +157,12 @@ export default function MidWeekCheckinPage() {
       setForm(INITIAL_MID_WEEK_FORM);
       setTimeout(() => router.push('/dashboard'), 1800);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit check-in.');
+      const raw = err instanceof Error ? err.message : 'Failed to submit check-in.'
+      setError(
+        /failed to fetch|networkerror|load failed|network request failed/i.test(raw)
+          ? 'Connection dropped while saving your check-in. Check your signal and tap Submit again.'
+          : raw
+      );
     } finally {
       setSubmitting(false);
     }

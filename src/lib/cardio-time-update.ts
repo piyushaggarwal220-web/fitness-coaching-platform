@@ -25,15 +25,55 @@ export type CardioTimeSaveResult =
   | { ok: true; alreadyAnswered: boolean; republished: boolean; planId: string | null }
   | { ok: false; error: string }
 
+export type CardioPreferenceSaveResult =
+  | { ok: true; changed: boolean; previous: CardioTier | null }
+  | { ok: false; error: string }
+
 /**
- * Save the extra-cardio answer once, then rewrite only the cardio section of the active plan.
- * Other sections are copied unchanged into a new version that is published through `activatePlan`.
+ * Persist only the cardio-time answer on the profile.
+ * Fast path for check-in submit — never republishes a plan here.
  */
-export async function saveCardioTimeAnswer(
+export async function persistCardioTimePreference(
   admin: SupabaseClient,
   userId: string,
   tier: CardioTier,
   options?: { allowUpdate?: boolean }
+): Promise<CardioPreferenceSaveResult> {
+  const { data: profile, error: profileError } = await admin
+    .from('profiles')
+    .select('onboarding_data')
+    .eq('id', userId)
+    .maybeSingle()
+  if (profileError) return { ok: false, error: profileError.message }
+  if (!profile) return { ok: false, error: 'Profile not found.' }
+
+  const data = (profile.onboarding_data ?? null) as OnboardingData
+  const existing = parseCardioTier((data?.training as { cardioTime?: string | null } | undefined)?.cardioTime)
+  if (existing && !options?.allowUpdate) {
+    return { ok: true, changed: false, previous: existing }
+  }
+  if (existing === tier) {
+    return { ok: true, changed: false, previous: existing }
+  }
+
+  const merged = { ...(data ?? {}), training: { ...(data?.training ?? {}), cardioTime: tier } }
+  const { error: saveError } = await admin
+    .from('profiles')
+    .update({ onboarding_data: merged, updated_at: new Date().toISOString() })
+    .eq('id', userId)
+  if (saveError) return { ok: false, error: saveError.message }
+
+  return { ok: true, changed: true, previous: existing }
+}
+
+/**
+ * Rewrite only the cardio section of the active plan for the saved tier.
+ * Safe to run after the HTTP response (Vercel `after`).
+ */
+export async function republishActivePlanCardio(
+  admin: SupabaseClient,
+  userId: string,
+  tier: CardioTier
 ): Promise<CardioTimeSaveResult> {
   const { data: profile, error: profileError } = await admin
     .from('profiles')
@@ -44,22 +84,6 @@ export async function saveCardioTimeAnswer(
   if (!profile) return { ok: false, error: 'Profile not found.' }
 
   const data = (profile.onboarding_data ?? null) as OnboardingData
-  const existing = parseCardioTier((data?.training as { cardioTime?: string | null } | undefined)?.cardioTime)
-  if (existing && !options?.allowUpdate) {
-    // Dashboard prompt is one-time. A second tap must not overwrite the saved tier.
-    return { ok: true, alreadyAnswered: true, republished: false, planId: null }
-  }
-  if (existing === tier) {
-    return { ok: true, alreadyAnswered: true, republished: false, planId: null }
-  }
-
-  const merged = { ...(data ?? {}), training: { ...(data?.training ?? {}), cardioTime: tier } }
-  const { error: saveError } = await admin
-    .from('profiles')
-    .update({ onboarding_data: merged, updated_at: new Date().toISOString() })
-    .eq('id', userId)
-  if (saveError) return { ok: false, error: saveError.message }
-
   const { data: active, error: activeError } = await admin
     .from('plans')
     .select('id, client_id, coach_id, title, phase, workout_plan, nutrition_plan, cardio_plan, supplement_plan, coach_notes')
@@ -69,7 +93,6 @@ export async function saveCardioTimeAnswer(
     .limit(1)
     .maybeSingle()
   if (activeError) return { ok: false, error: activeError.message }
-  // No active plan yet: the tier applies when the first plan is generated.
   if (!active) return { ok: true, alreadyAnswered: false, republished: false, planId: null }
 
   const nextCardio = cardioTextForAnswer(data, active.cardio_plan, tier, {
@@ -114,4 +137,23 @@ export async function saveCardioTimeAnswer(
   if (published.error) return { ok: false, error: published.error }
 
   return { ok: true, alreadyAnswered: false, republished: true, planId: draft.id }
+}
+
+/**
+ * Save the extra-cardio answer, then rewrite only the cardio section of the active plan.
+ * Used by the dashboard prompt. Check-in submit must not call this inline — use
+ * persistCardioTimePreference + after(republishActivePlanCardio) instead.
+ */
+export async function saveCardioTimeAnswer(
+  admin: SupabaseClient,
+  userId: string,
+  tier: CardioTier,
+  options?: { allowUpdate?: boolean }
+): Promise<CardioTimeSaveResult> {
+  const saved = await persistCardioTimePreference(admin, userId, tier, options)
+  if (!saved.ok) return saved
+  if (!saved.changed) {
+    return { ok: true, alreadyAnswered: true, republished: false, planId: null }
+  }
+  return republishActivePlanCardio(admin, userId, tier)
 }

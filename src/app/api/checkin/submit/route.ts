@@ -39,7 +39,10 @@ import {
 } from '@/lib/ai/workout-split'
 import { areProgressPhotosOptional } from '@/lib/checkin'
 import { parseCardioTier } from '@/lib/ai/cardio-tiers'
-import { saveCardioTimeAnswer } from '@/lib/cardio-time-update'
+import {
+  persistCardioTimePreference,
+  republishActivePlanCardio,
+} from '@/lib/cardio-time-update'
 import { coachIdHasClientChat } from '@/lib/coach-service'
 import type { CheckinType } from '@/types/database'
 
@@ -326,17 +329,23 @@ export async function POST(request: Request) {
       weeklyPlanChoice = body.wants_plan_update
     }
 
+    // Persist cardio preference only — never republish the plan inline.
+    // Full plan activation during submit was timing out browsers ("Failed to fetch").
+    let weeklyCardioTier: ReturnType<typeof parseCardioTier> = null
     if (body.checkinType === 'weekly') {
-      const tier = parseCardioTier(body.cardio_time)
-      if (!tier) {
+      weeklyCardioTier = parseCardioTier(body.cardio_time)
+      if (!weeklyCardioTier) {
         return NextResponse.json(
           { success: false, error: 'Choose how much time you can give to extra cardio.' },
           { status: 400 }
         )
       }
-      const cardioSave = await saveCardioTimeAnswer(createAdminClient(), user.id, tier, {
-        allowUpdate: true,
-      })
+      const cardioSave = await persistCardioTimePreference(
+        createAdminClient(),
+        user.id,
+        weeklyCardioTier,
+        { allowUpdate: true }
+      )
       if (!cardioSave.ok) {
         return NextResponse.json({ success: false, error: cardioSave.error }, { status: 500 })
       }
@@ -499,6 +508,15 @@ export async function POST(request: Request) {
         }) &&
         !coachRequiresManualPlanDelivery(profile.coach_id)
       planUpdateScheduled = autoUpdate
+
+      if (weeklyCardioTier) {
+        const cardioTier = weeklyCardioTier
+        after(() =>
+          republishActivePlanCardio(createAdminClient(), user.id, cardioTier).catch((err) =>
+            console.error('[checkin-submit] cardio plan republish failed:', err)
+          )
+        )
+      }
 
       if (profile.coach_id) {
         const admin = createAdminClient()

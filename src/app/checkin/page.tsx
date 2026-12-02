@@ -265,47 +265,70 @@ export default function CheckinPage() {
         extraUrls.push(await uploadCheckinPhoto(supabase, user.id, extraPhotos[i]!, `extra_${i}`))
       }
 
-      const res = await fetch('/api/checkin/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          checkinType: 'weekly',
-          weight: Number(form.weight),
-          chest: Number(form.chest),
-          thigh: Number(form.thigh),
-          navel: Number(form.navel),
-          diet_adherence: Number(form.diet_adherence),
-          workout_adherence: Number(form.workout_adherence),
-          days_followed_diet: Number(form.days_followed_diet),
-          days_followed_workout: Number(form.days_followed_workout),
-          days_followed_sleep: Number(form.days_followed_sleep),
-          days_followed_water: Number(form.days_followed_water),
-          days_followed_steps: Number(form.days_followed_steps),
-          energy_level: Number(form.energy_level),
-          sleep_quality: Number(form.sleep_quality),
-          stress_level: Number(form.stress_level),
-          hunger_level: Number(form.hunger_level),
-          motivation_level: Number(form.motivation_level),
-          progress_rating: Number(form.progress_rating),
-          progress_notes: form.progress_notes.trim(),
-          digestion: form.digestion.trim(),
-          pain_injuries: form.pain_injuries.trim(),
-          cardio_completed: form.cardio_completed.trim(),
-          cardio_time: form.cardio_time,
-          additional_notes: form.additional_notes.trim(),
-          workout_split_preference: form.workout_split_preference || 'keep',
-          workout_difficulty: form.workout_difficulty || 'keep',
-          workout_intensity: form.workout_intensity || 'decide',
-          workout_volume: form.workout_volume || 'decide',
-          ...(planChoiceRequired ? { wants_plan_update: form.wants_plan_update === 'yes' } : {}),
-          progress_photo_front: frontUrl,
-          progress_photo_side: sideUrl,
-          progress_photo_back: backUrl,
-          extra_photos: extraUrls,
-          plan_version: activePlan?.version ?? null,
-        }),
-      });
+      const submitBody = JSON.stringify({
+        checkinType: 'weekly',
+        weight: Number(form.weight),
+        chest: Number(form.chest),
+        thigh: Number(form.thigh),
+        navel: Number(form.navel),
+        diet_adherence: Number(form.diet_adherence),
+        workout_adherence: Number(form.workout_adherence),
+        days_followed_diet: Number(form.days_followed_diet),
+        days_followed_workout: Number(form.days_followed_workout),
+        days_followed_sleep: Number(form.days_followed_sleep),
+        days_followed_water: Number(form.days_followed_water),
+        days_followed_steps: Number(form.days_followed_steps),
+        energy_level: Number(form.energy_level),
+        sleep_quality: Number(form.sleep_quality),
+        stress_level: Number(form.stress_level),
+        hunger_level: Number(form.hunger_level),
+        motivation_level: Number(form.motivation_level),
+        progress_rating: Number(form.progress_rating),
+        progress_notes: form.progress_notes.trim(),
+        digestion: form.digestion.trim(),
+        pain_injuries: form.pain_injuries.trim(),
+        cardio_completed: form.cardio_completed.trim(),
+        cardio_time: form.cardio_time,
+        additional_notes: form.additional_notes.trim(),
+        workout_split_preference: form.workout_split_preference || 'keep',
+        workout_difficulty: form.workout_difficulty || 'keep',
+        workout_intensity: form.workout_intensity || 'decide',
+        workout_volume: form.workout_volume || 'decide',
+        ...(planChoiceRequired ? { wants_plan_update: form.wants_plan_update === 'yes' } : {}),
+        progress_photo_front: frontUrl,
+        progress_photo_side: sideUrl,
+        progress_photo_back: backUrl,
+        extra_photos: extraUrls,
+        plan_version: activePlan?.version ?? null,
+      })
+
+      const postSubmit = () =>
+        fetch('/api/checkin/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: submitBody,
+        })
+
+      let res: Response
+      try {
+        res = await postSubmit()
+      } catch {
+        // One retry for transient mobile/network drops (shows as "Failed to fetch").
+        await new Promise((r) => setTimeout(r, 800))
+        await supabase.auth.refreshSession().catch(() => undefined)
+        try {
+          res = await postSubmit()
+        } catch (retryErr) {
+          const msg = retryErr instanceof Error ? retryErr.message : String(retryErr)
+          if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
+            throw new Error(
+              'Connection dropped while saving your check-in. Check your signal and tap Submit again — photos already uploaded will be reused.'
+            )
+          }
+          throw retryErr
+        }
+      }
 
       const parsed = await readApiJson<{
         success?: boolean
@@ -331,7 +354,12 @@ export default function CheckinPage() {
       setExtraPhotos([]);
       setTimeout(() => router.push('/dashboard'), 2000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit check-in.');
+      const raw = err instanceof Error ? err.message : 'Failed to submit check-in.'
+      setError(
+        /failed to fetch|networkerror|load failed|network request failed/i.test(raw)
+          ? 'Connection dropped while saving your check-in. Check your signal and tap Submit again.'
+          : raw
+      );
     } finally {
       setSubmitting(false);
     }

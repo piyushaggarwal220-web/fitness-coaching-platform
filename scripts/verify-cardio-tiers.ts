@@ -3,6 +3,8 @@
  * Run: npx tsx scripts/verify-cardio-tiers.ts
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   applyCardioTierToText,
   buildCardioPlanText,
@@ -168,5 +170,15 @@ const answeredNone = cardioTextForAnswer({ training: {} }, '8000 steps', 'none')
 assert.equal(extractStepCount(answeredNone), null)
 assert.ok(hasElevatedCardioLine(answeredNone))
 pass('dashboard answer "none" removes the step target')
+
+// Check-in submit must never block on full plan activation (browser "Failed to fetch").
+{
+  const submitSrc = readFileSync(join(process.cwd(), 'src/app/api/checkin/submit/route.ts'), 'utf8')
+  assert.match(submitSrc, /persistCardioTimePreference/)
+  assert.match(submitSrc, /after\(\(\)\s*=>[\s\S]*?republishActivePlanCardio/)
+  assert.doesNotMatch(submitSrc, /await saveCardioTimeAnswer\(/)
+  assert.doesNotMatch(submitSrc, /await activatePlan\(/)
+  pass('weekly check-in saves cardio preference fast and republishes after the response')
+}
 
 console.log('\nAll cardio tier checks passed.')
