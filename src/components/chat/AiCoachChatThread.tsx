@@ -58,6 +58,7 @@ export function AiCoachChatThread() {
   const [mood, setMood] = useState<ChatMood>('auto')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const listRef = useRef<HTMLDivElement | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
   const stickToLatestRef = useRef(true)
   const settingsRef = useRef<HTMLDivElement | null>(null)
   const pauseRef = useRef<number | null>(null)
@@ -215,6 +216,12 @@ export function AiCoachChatThread() {
     }, AI_COACH_REPLY_BATCH_MS)
   }
 
+  const keepComposerFocus = () => {
+    requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true })
+    })
+  }
+
   const send = async () => {
     const text = draft.trim()
     if ((!text && !imagePreview && !filePreview) || sendingRef.current) return
@@ -223,6 +230,7 @@ export function AiCoachChatThread() {
     setSending(true)
     setError('')
     setDraft('')
+    keepComposerFocus()
     const tempId = `local-${Date.now()}`
 
     let content = text
@@ -326,6 +334,7 @@ export function AiCoachChatThread() {
     } finally {
       sendingRef.current = false
       setSending(false)
+      keepComposerFocus()
     }
   }
 
@@ -743,6 +752,7 @@ export function AiCoachChatThread() {
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
         <input
+          ref={inputRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -767,6 +777,7 @@ export function AiCoachChatThread() {
         />
         <button
           type="button"
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => void send()}
           disabled={sending || (!draft.trim() && !imagePreview && !filePreview)}
           aria-label="Send"

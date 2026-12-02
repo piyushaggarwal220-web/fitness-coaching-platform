@@ -466,6 +466,14 @@ export function CoachChatThread({
     event.preventDefault()
   }
 
+  const keepComposerFocus = () => {
+    if (readOnly) return
+    // Send button / disabled textarea steals caret; restore after paint.
+    requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true })
+    })
+  }
+
   const sendMessage = async (opts?: { messageType?: string; mediaUrl?: string; mediaDurationSeconds?: number; content?: string }) => {
     if (sendingRef.current) return
     const content = opts?.content ?? (opts?.mediaUrl ? input : input.trim())
@@ -491,6 +499,7 @@ export function CoachChatThread({
     setError('')
     setInput('')
     setImagePreview(null)
+    keepComposerFocus()
 
     try {
       const res = await fetch('/api/chat/messages', {
@@ -536,6 +545,7 @@ export function CoachChatThread({
     } finally {
       sendingRef.current = false
       setSending(false)
+      keepComposerFocus()
     }
   }
 
@@ -587,6 +597,7 @@ export function CoachChatThread({
         sendingRef.current = false
         setSending(false)
       }
+      keepComposerFocus()
     }
   }
 
@@ -1004,7 +1015,13 @@ export function CoachChatThread({
           >
             Cancel
           </button>
-          <button type="button" onClick={() => void uploadAndSendImage()} disabled={sending} style={styles.previewSend}>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void uploadAndSendImage()}
+            disabled={sending}
+            style={styles.previewSend}
+          >
             Send
           </button>
         </div>
@@ -1031,7 +1048,8 @@ export function CoachChatThread({
             placeholder={readOnly ? 'View only — sending is off' : 'Message'}
             className="coach-chat-input"
             style={styles.input}
-            disabled={sending || readOnly}
+            // Never disable while sending — that drops the caret and forces a re-tap.
+            disabled={readOnly}
           />
           {!readOnly && (
             <>
@@ -1046,6 +1064,7 @@ export function CoachChatThread({
         {readOnly ? null : showSend ? (
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               if (imagePreview) void uploadAndSendImage()
               else void sendMessage()
