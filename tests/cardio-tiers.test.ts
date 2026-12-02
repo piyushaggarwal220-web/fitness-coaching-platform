@@ -89,4 +89,28 @@ describe('publish keeps coach edits to the elevated cardio line', () => {
     assert.doesNotMatch(next.cardio_plan, /steps/i)
     assert.match(next.cardio_plan, /Elevated cardio: 10 min, 2 days a week/)
   })
+
+  it('gives unanswered clients elevated cardio at the default limited tier', () => {
+    const next = applyLifestyleGuidance(
+      { cardio_plan: '9000 steps' },
+      {
+        injuries: null,
+        onboarding_data: { training: { cardioTime: null }, lifestyle: { dailySteps: '3000_6000' } },
+      }
+    )
+    assert.match(next.cardio_plan, /9000 steps/)
+    assert.match(next.cardio_plan, /Elevated cardio: 15 min a day/)
+    assert.equal(next.addedElevatedCardio, true)
+  })
+
+  it('adds sleep and water notes when they are missing', () => {
+    const next = applyLifestyleGuidance(
+      { cardio_plan: '', coach_notes: 'Follow this week as written.' },
+      tierSource('plenty', null)
+    )
+    assert.match(next.coach_notes, /Sleep and water/)
+    assert.match(next.coach_notes, /Sleep:/)
+    assert.match(next.coach_notes, /Water:/)
+    assert.equal(next.addedSleepWater, true)
+  })
 })

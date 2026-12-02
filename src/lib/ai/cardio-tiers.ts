@@ -3,7 +3,7 @@
  *
  * Onboarding asks `training.cardioTime`. The cardio section is built here,
  * deterministically, so the model cannot drift on minutes or sessions.
- * Clients without an answer keep the steps-only cardio plan.
+ * Clients without an answer still get elevated cardio via DEFAULT_ELEVATED_CARDIO_TIER.
  *
  * Tracker contract: every non-steps line becomes one cardio item, and its
  * activity name is the text before the first ":" or "-". Keep the elevated
@@ -74,6 +74,18 @@ export function cardioTierFromSource(source: CardioTierSource): CardioTier | nul
   return parseCardioTier(source?.onboarding_data?.training?.cardioTime)
 }
 
+/**
+ * Every published plan gets elevated heart-rate cardio. Clients who answered
+ * the cardio-time question keep that tier. Everyone else defaults to limited
+ * (15 min a day) so a missing answer can never strip elevated cardio back to
+ * steps-only.
+ */
+export const DEFAULT_ELEVATED_CARDIO_TIER: CardioTier = 'limited'
+
+export function cardioTierForPlan(source: CardioTierSource): CardioTier {
+  return cardioTierFromSource(source) ?? DEFAULT_ELEVATED_CARDIO_TIER
+}
+
 export function hasElevatedCardioLine(text: string | null | undefined): boolean {
   return /^\s*elevated cardio\b/im.test(text ?? '')
 }
@@ -90,12 +102,11 @@ export function buildCardioPlanText(tier: CardioTier, steps: number | null, lowI
 }
 
 /**
- * Rewrites a steps-based cardio text for a tier-answered client.
- * Returns the text unchanged when the client has no tier answer.
+ * Rewrites cardio text for the client's tier, or the default elevated tier
+ * when they have not answered yet. Always includes an elevated-cardio line.
  */
 export function applyCardioTierToText(source: CardioTierSource, cardioText: string | null | undefined): string {
-  const tier = cardioTierFromSource(source)
-  if (!tier) return cardioText ?? ''
+  const tier = cardioTierForPlan(source)
   const habit = source?.onboarding_data?.lifestyle?.dailySteps
   const steps = tierKeepsSteps(tier)
     ? (extractStepCount(cardioText) ?? defaultDailyStepTarget(habit))

@@ -7,7 +7,9 @@ import {
   applyCardioTierToText,
   buildCardioPlanText,
   CARDIO_TIER_VALUES,
+  cardioTierForPlan,
   cardioTierFromSource,
+  DEFAULT_ELEVATED_CARDIO_TIER,
   hasElevatedCardioLine,
   parseCardioTier,
 } from '../src/lib/ai/cardio-tiers'
@@ -39,12 +41,17 @@ assert.equal(parseCardioTier('everyday'), null)
 assert.equal(parseCardioTier(null), null)
 assert.equal(cardioTierFromSource(unanswered), null)
 assert.equal(cardioTierFromSource(null), null)
-pass('parses tier values and rejects unknown ones')
+assert.equal(cardioTierForPlan(unanswered), DEFAULT_ELEVATED_CARDIO_TIER)
+assert.equal(cardioTierForPlan(null), DEFAULT_ELEVATED_CARDIO_TIER)
+pass('parses tier values and defaults unanswered clients to elevated cardio')
 
-// No answer: behaviour is unchanged, steps-only text passes through.
-assert.equal(applyCardioTierToText(unanswered, '9000 steps'), '9000 steps')
-assert.equal(applyCardioTierToText(null, '9000 steps'), '9000 steps')
-pass('clients without a tier answer keep the steps-only cardio')
+// No answer: still get the default elevated tier, never steps-only.
+const unansweredText = applyCardioTierToText(unanswered, '9000 steps')
+assert.equal(extractStepCount(unansweredText), 9000)
+assert.ok(hasElevatedCardioLine(unansweredText))
+assert.match(unansweredText, /Elevated cardio: 15 min a day/)
+assert.ok(hasElevatedCardioLine(applyCardioTierToText(null, '9000 steps')))
+pass('clients without a tier answer still get elevated cardio')
 
 // Plenty: steps kept, 30 min elevated line.
 const plentyText = applyCardioTierToText(plenty, '9000 steps')
@@ -132,9 +139,12 @@ const publishedUnanswered = applyLifestyleGuidance(
   { cardio_plan: '', coach_notes: '', nutrition_plan: '', workout_plan: '' },
   unanswered
 )
-assert.equal(publishedUnanswered.cardio_plan, '8000 steps')
+assert.equal(extractStepCount(publishedUnanswered.cardio_plan), 8000)
+assert.ok(hasElevatedCardioLine(publishedUnanswered.cardio_plan))
+assert.match(publishedUnanswered.cardio_plan, /Elevated cardio: 15 min a day/)
 assert.equal(publishedUnanswered.addedSteps, true)
-pass('clients without a tier still get the steps-only cardio on publish')
+assert.equal(publishedUnanswered.addedElevatedCardio, true)
+pass('clients without a tier still get elevated cardio on publish')
 
 // Dashboard answer: the active plan's cardio is rewritten for the chosen tier.
 const answeredPlenty = cardioTextForAnswer(

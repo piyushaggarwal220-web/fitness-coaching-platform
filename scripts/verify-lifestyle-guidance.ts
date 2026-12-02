@@ -40,19 +40,24 @@ const filled = applyLifestyleGuidance(
   profile
 )
 assert('empty cardio gets a step target', extractStepCount(filled.cardio_plan) === 7000)
+assert('empty cardio gets elevated cardio', /Elevated cardio:/i.test(filled.cardio_plan))
 assert('notes gain sleep guidance', textHasSleepGuidance(filled.coach_notes))
 assert('notes gain water guidance', textHasWaterGuidance(filled.coach_notes))
 assert('pep talk is kept', filled.coach_notes.includes('Keep the consistency going.'))
-assert('added flags are true', filled.addedSteps && filled.addedSleepWater)
+assert(
+  'added flags are true',
+  filled.addedSteps && filled.addedElevatedCardio && filled.addedSleepWater
+)
 
 const already = applyLifestyleGuidance(
   {
-    cardio_plan: '10000 steps',
+    cardio_plan: '10000 steps\nElevated cardio: 15 min a day. Pick one each day.',
     coach_notes: '@@META{"generatedBy":"ai","week":2}@@\nSleep: get 8 hours.\nWater: drink 3 liters a day.',
   },
   profile
 )
-assert('existing steps stay', already.cardio_plan === '10000 steps')
+assert('existing steps stay', extractStepCount(already.cardio_plan) === 10000)
+assert('existing elevated cardio stays', /Elevated cardio:/i.test(already.cardio_plan))
 assert('existing sleep/water is not rewritten', already.addedSleepWater === false)
 assert('meta stays', already.coach_notes.includes('@@META'))
 

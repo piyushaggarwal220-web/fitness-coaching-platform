@@ -61,7 +61,7 @@ async function main() {
     if (!plan.nutrition_plan?.trim()) missingDiet += 1
     if (!plan.workout_plan?.trim()) missingWorkout += 1
     const next = applyLifestyleGuidance(plan, profile)
-    if (!next.addedSteps && !next.addedSleepWater) {
+    if (!next.addedSteps && !next.addedElevatedCardio && !next.addedSleepWater) {
       alreadyComplete += 1
       continue
     }

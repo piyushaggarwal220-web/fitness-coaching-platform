@@ -1,12 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import {
-  defaultDailyStepTarget,
-  extractStepCount,
-  formatStepsOnlyCardio,
-} from '@/lib/ai/cardio-steps'
+import { defaultDailyStepTarget, extractStepCount } from '@/lib/ai/cardio-steps'
 import {
   buildCardioPlanText,
-  cardioTierFromSource,
+  cardioTierForPlan,
   hasElevatedCardioLine,
   hasLowerLimbJointLimit,
   tierKeepsSteps,
@@ -122,30 +118,31 @@ export function applyLifestyleGuidance(
   cardio_plan: string
   coach_notes: string
   addedSteps: boolean
+  addedElevatedCardio: boolean
   addedSleepWater: boolean
 } {
   const habit = profile.onboarding_data?.lifestyle?.dailySteps
   const existingSteps = extractStepCount(plan.cardio_plan)
-  const tier = cardioTierFromSource(profile)
-  const keepsSteps = tier == null || tierKeepsSteps(tier)
+  // Always a real tier: answered clients keep theirs, unanswered get the default elevated tier.
+  const tier = cardioTierForPlan(profile)
+  const keepsSteps = tierKeepsSteps(tier)
   const addedSteps = keepsSteps && existingSteps == null
-  // A tier client whose cardio already has the elevated line keeps that text on publish,
-  // so coach edits are not overwritten. The rebuild only runs when the line is missing
-  // or the steps line does not match the tier.
-  const stepsMatchTier = tier == null ? true : keepsSteps ? existingSteps != null : existingSteps == null
-  const keepExistingCardio = tier != null && hasElevatedCardioLine(plan.cardio_plan) && stepsMatchTier
+  // Keep coach-edited elevated text when the steps line still matches the tier.
+  // Rebuild when the elevated line is missing or the steps line does not match.
+  const stepsMatchTier = keepsSteps ? existingSteps != null : existingSteps == null
+  const keepExistingCardio = hasElevatedCardioLine(plan.cardio_plan) && stepsMatchTier
   const lowImpact = hasLowerLimbJointLimit(profile)
+  const beforeCardio = plan.cardio_plan ?? ''
   const cardio_plan = keepExistingCardio
-    ? (plan.cardio_plan ?? '')
-    : tier
-      ? buildCardioPlanText(tier, keepsSteps ? (existingSteps ?? defaultDailyStepTarget(habit)) : null, lowImpact)
-      : formatStepsOnlyCardio(existingSteps ?? defaultDailyStepTarget(habit))
+    ? beforeCardio
+    : buildCardioPlanText(tier, keepsSteps ? (existingSteps ?? defaultDailyStepTarget(habit)) : null, lowImpact)
+  const addedElevatedCardio = !hasElevatedCardioLine(beforeCardio) && hasElevatedCardioLine(cardio_plan)
 
   const beforeNotes = plan.coach_notes ?? ''
   const coach_notes = withSleepWaterGuidance(beforeNotes, profile)
   const addedSleepWater = stripPlanMeta(coach_notes) !== stripPlanMeta(beforeNotes)
 
-  return { cardio_plan, coach_notes, addedSteps, addedSleepWater }
+  return { cardio_plan, coach_notes, addedSteps, addedElevatedCardio, addedSleepWater }
 }
 
 export async function persistLifestyleGuidance(
@@ -153,10 +150,10 @@ export async function persistLifestyleGuidance(
   planId: string,
   plan: LifestyleGuidancePlan,
   profile: LifestyleGuidanceProfile
-): Promise<{ addedSteps: boolean; addedSleepWater: boolean }> {
+): Promise<{ addedSteps: boolean; addedElevatedCardio: boolean; addedSleepWater: boolean }> {
   const next = applyLifestyleGuidance(plan, profile)
-  if (!next.addedSteps && !next.addedSleepWater) {
-    return { addedSteps: false, addedSleepWater: false }
+  if (!next.addedSteps && !next.addedElevatedCardio && !next.addedSleepWater) {
+    return { addedSteps: false, addedElevatedCardio: false, addedSleepWater: false }
   }
   const { error } = await admin
     .from('plans')
@@ -167,5 +164,9 @@ export async function persistLifestyleGuidance(
     })
     .eq('id', planId)
   if (error) throw new Error(error.message)
-  return { addedSteps: next.addedSteps, addedSleepWater: next.addedSleepWater }
+  return {
+    addedSteps: next.addedSteps,
+    addedElevatedCardio: next.addedElevatedCardio,
+    addedSleepWater: next.addedSleepWater,
+  }
 }
