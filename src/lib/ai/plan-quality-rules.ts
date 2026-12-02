@@ -1,5 +1,5 @@
 /** Bump this when protein/calorie/volume prompt rules change so cached hard-constraints refresh. */
-export const PLAN_QUALITY_RULES_VERSION = 'diet-no-state-plate-v36'
+export const PLAN_QUALITY_RULES_VERSION = 'diet-from-current-meals-v37'
 
 /** Platform soft floor before weight-based floor. Prefer formula target when higher. */
 export const DIET_FLOOR_BASE_KCAL = 1800
@@ -83,7 +83,7 @@ export const DIET_LIFESTYLE_RESPECT_RULES = [
   'CLIENT LIFESTYLE (non-negotiable — never a random generic chart):',
   '- Build the diet FROM the client\'s onboarding answers — not a stock template, not "ideal" foods they never eat, not a random variety plan.',
   '- Use their actual meal slots and times from Eating pattern / meal timings. Do not invent new meal times or extra meals they did not report.',
-  '- Use their favorite foods, usual breakfast/lunch/dinner/snack choices, staple (roti, rice, or both), who cooks, eat-out or tiffin days, morning drink, and whether dinner is a shared family plate. The first plan adjusts portions and at most one swap per meal. Do not replace their current plate with a new menu.',
+  '- The diet IS their current diet. Copy the breakfast, lunch, dinner, and snacks they wrote. Change portion sizes so the day hits the calorie target. Do not replace those meals with a new menu, a state cuisine, or foods they did not name.',
   '- Hostel, PG, dorm, or mess: breakfast, lunch, and dinner are served and cannot change. Copy those meals as written. Do not change the food or the portion, and do not swap in a home menu. On the days they eat out, use that outside meal. Close a calorie gap only with a snack or a small item they can buy.',
   '- Do not lock meals to a city or state food list. A client in any state can eat the foods they wrote for breakfast, lunch, and dinner.',
   '- Match work/school schedule and occupation: desk job → practical office-friendly meals; early shift → earlier breakfast; late dinner only if they already eat late.',
@@ -99,7 +99,7 @@ export const DIET_COACH_WRITING_RULES = [
   '- Write like a coach texting a client they know — warm, practical, slightly informal. Not a generated table.',
   '- Start with the plan directly (a brief 1 to 2 sentence opener is fine; no long generic intro).',
   '- Use the client\'s actual meal names and existing meal timings from onboarding — do not invent new slots.',
-  '- 1 to 3 food choices per meal as plain-sentence alternatives with household portions (roti, katori, bowl) plus approx grams.',
+  '- 1 to 3 food choices per meal as plain-sentence alternatives with household portions (roti, katori, bowl) plus approx grams. Every choice is a food from their current breakfast, lunch, dinner, snacks, favorites, or staple.',
   '- After EVERY meal option, one macro line on the next line: (P: 28g | C: 45g | F: 12g | ~400 kcal) for the FULL option described.',
   '- End each day with a Daily Total line summing PRIMARY options only (first option per meal, never primary plus swap).',
   '- Describe dal/curries as final cooked portions (e.g. 1 katori cooked dal, approx 150g) — no raw-to-cooked math in client text.',

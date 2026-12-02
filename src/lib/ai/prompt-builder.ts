@@ -441,7 +441,7 @@ function buildOnboardingSection(data: OnboardingData | null | undefined): string
       timings?.snacks?.trim() ? `snacks ${timings.snacks}` : null,
     ].filter(Boolean)
     lines.push(
-      `Eating pattern — usual choices: breakfast ${ep.breakfast ?? '—'}, lunch ${ep.lunch ?? '—'}, dinner ${ep.dinner ?? '—'}, snacks ${ep.snacks ?? '—'}`
+      `CURRENT DIET (copy these meals; change portions only): breakfast ${ep.breakfast ?? '—'}, lunch ${ep.lunch ?? '—'}, dinner ${ep.dinner ?? '—'}, snacks ${ep.snacks ?? '—'}`
     )
     if (timingParts.length > 0) {
       lines.push(`Meal timings (MUST match in the plan): ${timingParts.join('; ')}`)
@@ -554,8 +554,19 @@ export function buildDietHardConstraintsSection(profile: OnboardingProfile): str
       `- Lifestyle (MUST respect): occupation ${lifestyle.occupation ?? '—'}, work/school schedule ${lifestyle.workSchoolSchedule ?? '—'}, daily steps habit ${lifestyle.dailySteps ?? '—'}, stress ${lifestyle.stressLevel ?? '—'}, water intake ${lifestyle.waterIntake ?? '—'}, diet variety ${lifestyle.dietVariety ?? '—'}`
     )
   }
+  const currentMeals = [
+    data?.eatingPattern?.breakfast?.trim() ? `breakfast: ${data.eatingPattern.breakfast.trim()}` : null,
+    data?.eatingPattern?.lunch?.trim() ? `lunch: ${data.eatingPattern.lunch.trim()}` : null,
+    data?.eatingPattern?.dinner?.trim() ? `dinner: ${data.eatingPattern.dinner.trim()}` : null,
+    data?.eatingPattern?.snacks?.trim() ? `snacks: ${data.eatingPattern.snacks.trim()}` : null,
+  ].filter((line): line is string => Boolean(line))
+  if (currentMeals.length > 0) {
+    lines.push(
+      `- CURRENT DIET: ${currentMeals.join('; ')}. Write the plan from these meals. Adjust portions for the calorie target. Do not add a food that is not in this list, their favorites, or their staple.`
+    )
+  }
   if (diet?.favoriteFoods?.trim()) {
-    lines.push(`- Favorite foods (prioritize): ${diet.favoriteFoods.trim()}`)
+    lines.push(`- Favorite foods (may be used as a swap inside the current diet): ${diet.favoriteFoods.trim()}`)
   }
   if (diet?.cookingAbility?.trim()) {
     lines.push(`- Cooking ability: ${diet.cookingAbility.trim()} — match meal complexity.`)
