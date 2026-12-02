@@ -53,6 +53,8 @@ const form: OnboardingFormData = {
   training_available_days: ['monday', 'tuesday', 'thursday', 'saturday'],
   workout_duration: '45_60',
   preferred_workout_time: 'morning',
+  cardio_time: 'limited',
+  workout_split_preference: 'system_decide',
   can_squat: 'yes',
   can_pushup: 'yes',
   can_pullup: 'with_modification',
@@ -84,6 +86,10 @@ assert.match(
 assert.match(
   String(validateOnboardingStep(8, { ...form, training_available_days: ['monday'] })),
   /exactly 4 days/i
+)
+assert.match(
+  String(validateOnboardingStep(8, { ...form, cardio_time: '' })),
+  /extra cardio/i
 )
 assert.equal(validateOnboardingStep(8, form), null)
 
@@ -171,7 +177,13 @@ assert.match(
   /not complete/i
 )
 assert.match(
-  validateAuthoritativeOnboarding({ ...complete, progress_photo_back: null }),
+  String(
+    validateOnboardingStep(21, form, undefined, {
+      front: 'front.jpg',
+      side: 'side.jpg',
+      back: null,
+    })
+  ),
   /back progress photo/i
 )
 assert.equal(

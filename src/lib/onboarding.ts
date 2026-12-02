@@ -16,6 +16,7 @@ import { inferFitnessGoal } from '@/lib/ai/goal-inference'
 import { invalidateForEvent } from '@/lib/ai/prompt-cache'
 import { evaluateComplexityInputs } from '@/lib/complexity/input-guards'
 import { parseHeightCm, validateHeightCm } from '@/lib/height'
+import { parseCardioTier } from '@/lib/ai/cardio-tiers'
 import {
   ALL_PLAN_GOAL_OPTIONS,
   deriveCoachingCategory,
@@ -1494,7 +1495,9 @@ export function validateOnboardingStep(
       }
       if (!data.workout_duration) return 'Please select workout duration.'
       if (!data.preferred_workout_time) return 'Please select preferred workout time.'
-      if (!data.cardio_time) return 'Please choose how much time you can give to extra cardio.'
+      if (!parseCardioTier(data.cardio_time)) {
+        return 'Please choose how much time you can give to extra cardio.'
+      }
       if (!data.workout_split_preference) {
         return 'Please choose a workout split preference (or Decide for me).'
       }

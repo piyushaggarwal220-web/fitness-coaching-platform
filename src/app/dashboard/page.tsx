@@ -50,7 +50,8 @@ import { NotificationActivationGate } from '@/components/notifications/PushNotif
 import { isPublicDemoEmail, PUBLIC_DEMO_CLIENT_NAME } from '@/lib/public-demo';
 import { CHAT_AFTER_ENROLLMENT_MESSAGE } from '@/lib/chat-availability';
 import { PwaInstallPrompt } from '@/components/pwa/PwaInstallPrompt';
-import { CardioTimePrompt } from '@/components/dashboard/CardioTimePrompt';
+import { CardioTimePrompt } from '@/components/dashboard/CardioTimePrompt'
+import { parseCardioTier } from '@/lib/ai/cardio-tiers';
 import { getClientDashboardStatus } from '@/lib/purchase-dashboard';
 import { getActiveSubscription, getMembershipRenewalPrompt } from '@/lib/subscription';
 import { loadTodayTrackerView } from '@/lib/daily-tracker';
@@ -484,10 +485,14 @@ export default function Dashboard() {
         : prev
     )
 
-  // Clients with an active plan must answer the extra-cardio question before the dashboard.
-  // The elevated cardio line in their plan depends on the answer.
+  // Extra cardio time is required for every finished intake, same as the other
+  // onboarding answers. Block the dashboard until they pick plenty, limited, or none.
   const cardioTimeRequired =
-    !loading && Boolean(profile?.onboarding_complete && activePlan && !profile?.onboarding_data?.training?.cardioTime)
+    !loading &&
+    Boolean(
+      profile?.onboarding_complete &&
+        !parseCardioTier(profile?.onboarding_data?.training?.cardioTime)
+    )
   if (cardioTimeRequired) {
     return (
       <ClientShell>
@@ -564,10 +569,6 @@ export default function Dashboard() {
             }).detail}
           </div>
         </div>
-      )}
-
-      {profile?.onboarding_complete && !profile?.onboarding_data?.training?.cardioTime && (
-        <CardioTimePrompt onAnswered={handleCardioTimeAnswered} />
       )}
 
       <TodayFocus
