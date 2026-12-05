@@ -1,5 +1,5 @@
 /** Bump this when protein/calorie/volume prompt rules change so cached hard-constraints refresh. */
-export const PLAN_QUALITY_RULES_VERSION = 'diet-from-current-meals-v37'
+export const PLAN_QUALITY_RULES_VERSION = 'diet-realistic-portions-v38'
 
 /** Platform soft floor before weight-based floor. Prefer formula target when higher. */
 export const DIET_FLOOR_BASE_KCAL = 1800
@@ -94,12 +94,24 @@ export const DIET_LIFESTYLE_RESPECT_RULES = [
   '- If lifestyle data is thin, stay conservative: simple Indian home meals, their stated favorites, their stated meal count — never fill gaps with random foods.',
 ].join('\n')
 
+/** Shared across initial, weekly, remake, and section-edit diet prompts. */
+export const REALISTIC_PORTION_RULES = [
+  'REALISTIC FOLLOWABLE PORTIONS (non-negotiable):',
+  '- Portions must look like real Indian home cooking a person can measure without a calculator.',
+  '- Household counts (roti, cups rice, katori, eggs, bananas, tsp oil/ghee) use WHOLE or HALF steps only: 1, 1.5, 2, 2.5, 3. Never write hundredths or odd decimals like 2.55 roti, 1.75 cups, or 3.33 eggs.',
+  '- Prefer plain language: "2 rotis", "1.5 rotis" or "one and a half rotis", "1 katori cooked dal (about 150g)", "100g paneer", "2 eggs". Packaged or protein grams use 25g steps (50, 75, 100, 125, 150).',
+  '- Per meal staple cap unless the client already eats more: about 3 rotis OR about 1.5 cups cooked rice (not both huge), 1 to 2 katori dal/sabzi, cooked animal protein about 100 to 150g.',
+  '- To hit calories: nudge by half-roti, half-cup rice, 1 tsp oil/ghee, or one normal snack they already eat. Do not invent weird fractions and do not pile oversized plates on every meal.',
+  '- Round the food first, then write P/C/F/kcal for that plate. Never invent a decimal portion just to force an exact macro number.',
+].join('\n')
+
 export const DIET_COACH_WRITING_RULES = [
   'COACH-STYLE DIET WRITING (how client-facing prose should read):',
   '- Write like a coach texting a client they know — warm, practical, slightly informal. Not a generated table.',
   '- Start with the plan directly (a brief 1 to 2 sentence opener is fine; no long generic intro).',
   '- Use the client\'s actual meal names and existing meal timings from onboarding — do not invent new slots.',
   '- 1 to 3 food choices per meal as plain-sentence alternatives with household portions (roti, katori, bowl) plus approx grams. Every choice is a food from their current breakfast, lunch, dinner, snacks, favorites, or staple.',
+  REALISTIC_PORTION_RULES,
   '- After EVERY meal option, one macro line on the next line: (P: 28g | C: 45g | F: 12g | ~400 kcal) for the FULL option described.',
   '- End each day with a Daily Total line summing PRIMARY options only (first option per meal, never primary plus swap).',
   '- Describe dal/curries as final cooked portions (e.g. 1 katori cooked dal, approx 150g) — no raw-to-cooked math in client text.',
@@ -119,6 +131,7 @@ export const DIET_MODIFY_COACH_WRITING_RULES = [
   '- Keep macro lines after each meal: (P: Xg | C: Yg | F: Zg | ~K kcal).',
   '- End each day with Daily Total for PRIMARY options only.',
   '- Household portions plus approx grams. Cooking fat teaspoons on cooked meals.',
+  REALISTIC_PORTION_RULES,
   '- Full Day 1 (Monday) through Day 7 (Sunday) headers with complete meal text each day.',
   '- No coaching week numbers. No goal roadmap paragraph on modify edits.',
 ].join('\n')
@@ -139,7 +152,7 @@ export const EDIT_CALORIE_PRESERVATION_RULES = [
   'SMALL EDIT CALORIE RULE (when the client did NOT ask to change calories/macros):',
   '- Swap only the requested foods. Keep the same daily calorie average (within ~75 kcal).',
   '- Do not rewrite unrelated days. Do not redesign the week. Do not "rebalance" macros.',
-  '- Adjust portion sizes slightly if needed so the daily average stays where it was.',
+  '- Adjust portion sizes in whole/half household steps if needed so the daily average stays where it was. Never invent odd decimals like 2.55 roti.',
   '- Header Calories/Protein/Carbs/Fat must still match the meal math.',
 ].join('\n')
 

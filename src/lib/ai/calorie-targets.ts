@@ -371,6 +371,7 @@ export function formatCalorieGuidanceBlock(profile: CalorieProfile): string | nu
     `- Metabolic flux: ${targets?.fluxLabel ?? flux.label}. Pair higher intake with higher output when flux is high.`,
     trainingNote,
     '- Never inflate the header above what portions actually sum to.',
+    '- Portions must be followable: whole/half household steps only (never 2.55 roti). Hit the target with normal snacks and half-portion nudges, not oversized piles.',
     '- If protein is hard to hit with allowed foods, lower protein — never cut rice/roti/oil to chase grams.',
     '- Plateaus: raise steps/training first; do not slash food.',
   ]

@@ -376,19 +376,36 @@ function calorieFillBlock(opts: {
   kcal: number
   slot?: string
 }): string {
-  const oil = opts.vegan || opts.lactose ? '2 tsp mustard oil' : '2 tsp oil'
-  const protein = opts.vegan || opts.lactose ? '1 katori cooked dal and 40g soya chunks' : '1 katori cooked dal'
-  const carb = opts.gluten ? '1 katori cooked rice (approx 180g)' : '2 rotis (approx 80g)'
-  const snack = '1 banana'
   const slot = opts.slot ?? 'Evening snack'
+  // Keep top-ups small and followable — never stack a full second meal of 2 rotis + dal.
+  if (opts.kcal <= 160) {
+    const light =
+      opts.nutAllergy || opts.vegan
+        ? opts.gluten
+          ? '1 banana and 1 tsp peanut-free chutney'
+          : '1 banana and 1 roti (approx 40g)'
+        : '1 banana and a small handful roasted chana (about 20g)'
+    return [
+      `${slot}: ${light}.`,
+      `(P: 6g | C: 30g | F: 4g | ~${opts.kcal} kcal)`,
+    ].join('\n')
+  }
+  const oil = opts.vegan || opts.lactose ? '1 tsp mustard oil' : '1 tsp oil'
+  const protein =
+    opts.vegan || opts.lactose
+      ? 'half katori cooked dal (about 75g)'
+      : 'half katori cooked dal (about 75g) or 100g curd'
+  const carb = opts.gluten ? 'half katori cooked rice (approx 90g)' : '1 roti (approx 40g)'
+  const snack = '1 banana'
   return [
     `${slot}: ${carb}, ${protein}, ${oil}, ${snack}.`,
-    `(P: 20g | C: 60g | F: 12g | ~${opts.kcal} kcal)`,
+    `(P: 12g | C: 40g | F: 8g | ~${opts.kcal} kcal)`,
   ].join('\n')
 }
 
+// Matches legacy oversized fills (2 rotis + dal + banana) and the smaller followable top-ups.
 const CALORIE_TOPUP_RE =
-  /(?:^|\n)[^\n]*(?:\(calorie fill\):|(?:Evening snack|Late snack|Mid-morning snack|Mid-morning|Snack): (?:2 rotis|1 katori cooked rice)[^\n]*1 banana\.)[^\n]*(?:\n\([^\n]*kcal\))?/gi
+  /(?:^|\n)[^\n]*(?:\(calorie fill\):|(?:Evening snack|Late snack|Mid-morning snack|Mid-morning|Snack): (?:[12] roti(?:s)?|half katori cooked rice|1 katori cooked rice|1 banana and)[^\n]*\.)[^\n]*(?:\n\([^\n]*kcal\))?/gi
 
 function countCalorieTopups(body: string): number {
   return [...body.matchAll(new RegExp(CALORIE_TOPUP_RE.source, 'gi'))].length
@@ -745,7 +762,8 @@ export function applyDietPlanRepair(
       const current = getAuthoritativeNutritionCalories(next, calorieOpts)
       const gap = targetKcal - current
       if (!(Number.isFinite(current) && current > 0 && gap > 80)) break
-      const fillKcal = Math.min(450, Math.round(gap))
+      // Cap top-ups so repair never dumps an oversized second meal onto every day.
+      const fillKcal = Math.min(250, Math.round(gap))
       const fill = calorieFillBlock({
         ...fillOpts,
         kcal: fillKcal,

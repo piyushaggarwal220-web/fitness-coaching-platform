@@ -548,7 +548,8 @@ function buildLowCalorieHint(
     opts.calorieBumpFoods?.trim() || 'roti, rice, dal, paneer, snacks, oil/ghee'
   return (
     `Meal math averages ~${cals} kcal/day but this client's Mifflin-St Jeor target is ~${target} kcal/day.${maintenance} ` +
-    `Do not invent a crash diet below the floor. Rebuild all 7 days: adjust portions (${bumpFoods}) so each Daily Total lands near ~${target} kcal — not padded above it. ` +
+    `Do not invent a crash diet below the floor. Rebuild all 7 days: adjust portions (${bumpFoods}) in whole/half household steps only (1, 1.5, 2, 2.5 roti or cups — never 2.55) so each Daily Total lands near ~${target} kcal — not padded above it. ` +
+    'Prefer adding one normal snack or half-roti/half-cup nudges over oversized plates. ' +
     'The Calories header and weekly average must match those Daily Total lines — never a higher header with lower meals.'
   )
 }
@@ -556,7 +557,7 @@ function buildLowCalorieHint(
 function buildHighCalorieHint(cals: number, target: number): string {
   return (
     `Meal math averages ~${cals} kcal/day but this client's Mifflin-St Jeor target is ~${target} kcal/day. ` +
-    `That is too high — do not pad extra snacks or oversized portions. Rebuild all 7 days so each Daily Total lands near ~${target} kcal (±100).`
+    `That is too high — do not pad extra snacks or oversized portions. Rebuild all 7 days with followable whole/half portions (never odd decimals like 2.55 roti) so each Daily Total lands near ~${target} kcal (±100).`
   )
 }
 

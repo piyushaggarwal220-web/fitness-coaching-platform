@@ -300,7 +300,7 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
     input.section === 'nutrition' && source !== 'coach' ? calorieRules : null,
     input.section === 'nutrition' && source !== 'coach' ? mandatoryCalorieTarget : null,
     targetsMaintenance && source !== 'coach'
-      ? 'MAINTENANCE FOCUS: Rebuild portions to maintenance-level food — generous enough to train and recover. Header, daily totals, and meal lines must all match.'
+      ? 'MAINTENANCE FOCUS: Rebuild portions to the maintenance calorie target with normal followable plates (whole/half portions only — never 2.55 roti). Enough food to train and recover, not oversized piles. Header, daily totals, and meal lines must all match.'
       : null,
     input.section === 'cardio' || source === 'coach' || !shouldApplyHighFluxRules(input.profile as OnboardingProfile | undefined)
       ? null
@@ -827,7 +827,7 @@ export async function editPlanForClientChange(
     calorieRules,
     mandatoryCalorieTarget,
     targetsMaintenance
-      ? 'MAINTENANCE FOCUS: Rebuild portions to maintenance-level food — generous enough to train and recover. Header, daily totals, and meal lines must all match.'
+      ? 'MAINTENANCE FOCUS: Rebuild portions to the maintenance calorie target with normal followable plates (whole/half portions only — never 2.55 roti). Enough food to train and recover, not oversized piles. Header, daily totals, and meal lines must all match.'
       : null,
     `- ${CLIENT_PLAN_EDIT_WEEK_RULES}`,
     '- No cross-day references. No weekly progression narrative.',
