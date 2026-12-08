@@ -55,6 +55,20 @@ describe('tier cardio text for joint limits', () => {
     })
   }
 
+  it('drops rowing when the client cannot lean forward', () => {
+    const text = applyCardioTierToText(
+      {
+        ...tierSource('plenty', 'Sciatica, much better but not gone'),
+        onboarding_data: {
+          training: { cardioTime: 'plenty', exercisesDisliked: 'Deadlifts or anything where I have to lean forward' },
+        },
+      },
+      '8000 steps'
+    )
+    assert.doesNotMatch(text, /row/i)
+    assert.match(text, /8000 steps/)
+  })
+
   it('builds the low impact line only when asked', () => {
     assert.match(buildCardioPlanText('plenty', 8000), /outdoor jog or run/)
     assert.doesNotMatch(buildCardioPlanText('plenty', 8000, true), HIGH_IMPACT)

@@ -7,7 +7,12 @@ import {
     formatStepsOnlyCardio,
     stepCountFromInstruction,
 } from '@/lib/ai/cardio-steps'
-import { applyCoachDietEditsToText, coachEditFollowthroughHint } from '@/lib/ai/coach-edit-followthrough'
+import {
+  applyCoachDietEditsToText,
+  coachEditFollowthroughHint,
+  homeWorkoutEditMissHint,
+  unchangedPlanRevisionHint,
+} from '@/lib/ai/coach-edit-followthrough'
 import { LIMITS, MODELS, PLAN_GENERATION_TEMPERATURE } from '@/lib/ai/config'
 import { callPlanProvider, getPlanProviderMode } from '@/lib/ai/plan-provider'
 import {
@@ -624,14 +629,30 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
         }
       }
 
-      const followthrough = coachEditFollowthroughHint(
-        input.section,
-        [standingBlock, instruction].filter(Boolean).join('\n'),
-        revisedText
-      )
-      if (followthrough && attempt < maxAttempts - 1) {
-        dietRetryHint = followthrough
-        continue
+      const unchanged =
+        source === 'coach' && input.section !== 'cardio'
+          ? unchangedPlanRevisionHint(currentText, revisedText)
+          : null
+      const homeMiss =
+        source === 'coach' && input.section === 'workout'
+          ? homeWorkoutEditMissHint(instruction, revisedText)
+          : null
+      const followthrough =
+        unchanged ??
+        homeMiss ??
+        coachEditFollowthroughHint(
+          input.section,
+          [standingBlock, instruction].filter(Boolean).join('\n'),
+          revisedText
+        )
+      if (followthrough) {
+        if (attempt < maxAttempts - 1) {
+          dietRetryHint = followthrough
+          continue
+        }
+        if (unchanged || homeMiss) {
+          throw new ClaudeResponseError(followthrough)
+        }
       }
 
       // Clients who answered the cardio-time question get their elevated cardio lines

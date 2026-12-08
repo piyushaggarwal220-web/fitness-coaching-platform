@@ -5,6 +5,10 @@
  */
 import assert from 'node:assert/strict'
 import {
+  homeWorkoutEditMissHint,
+  unchangedPlanRevisionHint,
+} from '../src/lib/ai/coach-edit-followthrough'
+import {
   complexityMetricsFromProfile,
   evaluateComplexityInputs,
   profileBlocksAiPlanWork,
@@ -66,6 +70,27 @@ const impossible = profileBlocksAiPlanWork({
   complexity_input_needs_review: false,
 })
 assert.equal(impossible.blocked, true)
+
+const formMinimumHeight = profileBlocksAiPlanWork({
+  age: 28,
+  height: 120,
+  weight: 66,
+  gender: 'male',
+  fitness_goal: 'recomposition',
+})
+assert.equal(formMinimumHeight.blocked, true)
+assert.match(formMinimumHeight.reasons.join(' '), /120 cm/)
+
+assert.match(
+  unchangedPlanRevisionHint('Day 1 Squat', 'Day 1   Squat') ?? '',
+  /matches the current plan/
+)
+assert.equal(unchangedPlanRevisionHint('Day 1 Squat', 'Day 1 Goblet Squat'), null)
+assert.match(
+  homeWorkoutEditMissHint('make it home workouts only', 'Day 1 Barbell Bench Press') ?? '',
+  /home training/
+)
+assert.equal(homeWorkoutEditMissHint('add a curl', 'Day 1 Barbell Bench Press'), null)
 
 assert.equal(
   shouldRequireNewOnboardingFields({ plan_delivered: false, onboarding_complete: true }),

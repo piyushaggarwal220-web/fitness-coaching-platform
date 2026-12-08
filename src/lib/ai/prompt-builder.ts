@@ -11,7 +11,7 @@ import {
 } from '@/lib/ai/workout-split'
 import { buildMetabolicFluxSection, shouldApplyHighFluxRules } from '@/lib/ai/metabolic-flux'
 import type { CoachAiActionId } from '@/lib/coach/ai-actions'
-import { resolveWorkoutEnvironment } from '@/lib/ai/workout-prompt-selection'
+import { mixedGymHomeConstraintLines, resolveWorkoutEnvironment } from '@/lib/ai/workout-prompt-selection'
 import { getOnboardingLabel, gymEquipmentConstraintLines } from '@/lib/onboarding'
 import { clientCoachNotes } from '@/lib/plan-metadata'
 import {
@@ -612,7 +612,8 @@ function buildHardConstraintsSection(profile: OnboardingProfile): string {
     lines.push(
       `- HOME WORKOUT ONLY: Use only equipment listed — ${equipment.length > 0 ? equipment.join(', ') : 'bodyweight only'}. NEVER prescribe barbell, smith machine, leg press, cable machines, or commercial gym equipment unless listed.`
     )
-  } else if (location === 'gym' || location === 'both') {
+  } else if (environment === 'both') {
+    lines.push(...mixedGymHomeConstraintLines(equipment))
     lines.push(
       ...gymEquipmentConstraintLines({
         stations: training?.gymStations,
@@ -621,6 +622,37 @@ function buildHardConstraintsSection(profile: OnboardingProfile): string {
         gymUnnamedNote: training?.gymUnnamedNote,
       })
     )
+  } else if (location === 'gym') {
+    lines.push(
+      ...gymEquipmentConstraintLines({
+        stations: training?.gymStations,
+        dumbbellMaxKg: training?.dumbbellMaxKg,
+        gymLimits: training?.gymLimits,
+        gymUnnamedNote: training?.gymUnnamedNote,
+      })
+    )
+  }
+
+  const heightCm = Number(profile.height)
+  if (Number.isFinite(heightCm) && heightCm > 0) {
+    const rounded = Math.round(heightCm)
+    if (rounded <= 120) {
+      lines.push(
+        '- Height is 120 cm, the old form minimum. It is not a trusted measurement. Do not choose exercises as if the client is 120 cm tall.'
+      )
+    } else if (rounded < 165) {
+      lines.push(
+        `- Height is ${rounded} cm. They are shorter than average. Say how to set the seat or bench, and do not assume a long range of motion.`
+      )
+    } else if (rounded >= 185) {
+      lines.push(
+        `- Height is ${rounded} cm. They are tall. Do not prescribe a cramped machine or a range they cannot fit. Say how to set the seat or bench.`
+      )
+    } else {
+      lines.push(
+        `- Height is ${rounded} cm. Use that height when you choose the setup and whether a machine will fit.`
+      )
+    }
   }
 
   if (training?.daysPerWeek) {
@@ -682,7 +714,7 @@ function buildTrainingPreferencesSection(profile: OnboardingProfile): string {
 
   const lines = [
     '## Training Preferences',
-    `- Workout environment: ${environment === 'gym' ? 'Full Gym' : 'Home Workout'}`,
+    `- Workout environment: ${environment === 'both' ? 'Gym and home' : environment === 'gym' ? 'Full Gym' : 'Home Workout'}`,
     `- Training location: ${location ? getOnboardingLabel('training_location', location) : 'Not provided'}`,
     `- How long training: ${training?.trainingDuration ? getOnboardingLabel('training_duration', training.trainingDuration) : 'Not provided'}`,
     `- Days per week: ${training?.daysPerWeek ?? 'Not provided'}`,
@@ -690,7 +722,7 @@ function buildTrainingPreferencesSection(profile: OnboardingProfile): string {
     `- Session duration: ${training?.durationMinutes ? `${training.durationMinutes} min` : 'Not provided'}`,
     `- Preferred workout time: ${training?.preferredTime ? getOnboardingLabel('preferred_workout_time', training.preferredTime) : 'Not provided'}`,
     `- Extra cardio time: ${training?.cardioTime ? getOnboardingLabel('cardio_time', training.cardioTime) : 'Not provided'}`,
-    `- Available equipment: ${equipment.length > 0 ? equipment.join(', ') : location === 'gym' ? 'Full commercial gym' : 'None / bodyweight only'}`,
+    `- Available equipment: ${equipment.length > 0 ? equipment.join(', ') : location === 'home' ? 'None / bodyweight only' : 'Gym stations listed above'}`,
     `- Squats: ${training?.canSquat ? getOnboardingLabel('can_squat', training.canSquat) : 'Not provided'}`,
     `- Push-ups: ${training?.canPushup ? getOnboardingLabel('can_pushup', training.canPushup) : 'Not provided'}`,
     `- Pull-ups: ${training?.canPullup ? getOnboardingLabel('can_pullup', training.canPullup) : 'Not provided'}`,

@@ -1,3 +1,5 @@
+import type { WorkoutEnvironment } from '@/lib/ai/workout-prompt-selection'
+
 /**
  * Weekly workout updates were rewriting the week from scratch.
  * These checks stop a plan that repeats the same lifts on back-to-back days,
@@ -171,15 +173,27 @@ export function failedWorkoutRewriteCanKeepCurrent(message: string): boolean {
   )
 }
 
+const HOME_GYM_MACHINE = /\b(barbell|smith|leg press|lat pulldown|pull down|cable|hack squat)\b/i
+
 export function assessWorkoutStructure(
   nextText: string,
   previousText?: string | null,
-  note?: string | null
+  note?: string | null,
+  environment?: WorkoutEnvironment
 ): string[] {
   const next = parseTrainingDays(nextText)
   if (next.length === 0) return []
   const previous = parseTrainingDays(previousText ?? '')
   const errors: string[] = []
+
+  if (
+    environment === 'home' &&
+    next.some((day) => day.exercises.some((exercise) => HOME_GYM_MACHINE.test(exercise.label)))
+  ) {
+    errors.push(
+      'This is a home workout. Remove barbell, Smith machine, leg press, hack squat, cable, and lat pulldown. Use push ups, goblet squats, dumbbell or band rows, hip thrusts, and glute bridges.'
+    )
+  }
 
   for (const day of next) {
     const legs = day.exercises.filter((exercise) => movementRegion(exercise) === 'leg')
@@ -213,7 +227,9 @@ export function assessWorkoutStructure(
         .map((exercise) => exercise.label)
         .join(', ')
       errors.push(
-        `${day.weekday} lists ${shown}, which is not a normal exercise people can search on YouTube. Use a common exercise such as Bench Press, Squat, Romanian Deadlift, Lat Pulldown, Row, Shoulder Press, or Push Up. Do not invent a move.`
+        environment === 'home'
+          ? `${day.weekday} lists ${shown}, which is not a normal exercise people can search on YouTube. Use Push Up, Goblet Squat, Dumbbell Row, Dumbbell Romanian Deadlift, Hip Thrust, or Glute Bridge. Do not switch a home plan to a lat pulldown, leg press, or cable machine.`
+          : `${day.weekday} lists ${shown}, which is not a normal exercise people can search on YouTube. Use a common exercise such as Bench Press, Squat, Romanian Deadlift, Row, Shoulder Press, or Push Up. Do not invent a move.`
       )
     }
     const seen = new Set<string>()
@@ -265,7 +281,9 @@ export function assessWorkoutStructure(
     const floor = prevLegs >= 6 ? Math.max(6, Math.floor(prevLegs * 0.6)) : 6
     if (nextLegs < floor) {
       errors.push(
-        `Leg work is too low (${nextLegs} sets, need at least ${floor}). Keep a squat or leg press and a hinge.`
+        environment === 'home'
+          ? `Leg work is too low (${nextLegs} sets, need at least ${floor}). Keep a squat, goblet squat, or split squat, and a hinge such as a dumbbell Romanian deadlift or hip thrust.`
+          : `Leg work is too low (${nextLegs} sets, need at least ${floor}). Keep a squat or leg press and a hinge.`
       )
     }
   }

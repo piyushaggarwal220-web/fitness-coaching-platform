@@ -77,6 +77,39 @@ Hamstring Curl: 3 sets x 12 reps
 `
 assert.deepEqual(assessWorkoutStructure(legDay), [])
 
+const homeWithMachines = `
+Day 1 (Monday): Home Upper
+Main Workout:
+Push Up: 3 sets x 10 reps
+Dumbbell Row: 3 sets x 10 reps
+Dumbbell Curl: 3 sets x 12 reps
+Lat Pulldown: 3 sets x 12 reps
+Day 2 (Tuesday): Home Lower
+Main Workout:
+Goblet Squat: 3 sets x 10 reps
+Dumbbell Romanian Deadlift: 3 sets x 8 reps
+Hip Thrust: 3 sets x 10 reps
+`
+assert.ok(
+  assessWorkoutStructure(homeWithMachines, '', null, 'home').some((line) => /home workout/i.test(line)),
+  'home plans cannot keep a cable pushdown'
+)
+
+const homeBodyweight = `
+Day 1 (Monday): Home Upper
+Main Workout:
+Push Up: 3 sets x 10 reps
+Dumbbell Row: 3 sets x 10 reps
+Dumbbell Curl: 3 sets x 12 reps
+Overhead Extension: 3 sets x 12 reps
+Day 2 (Tuesday): Home Lower
+Main Workout:
+Goblet Squat: 3 sets x 10 reps
+Dumbbell Romanian Deadlift: 3 sets x 8 reps
+Hip Thrust: 3 sets x 10 reps
+`
+assert.deepEqual(assessWorkoutStructure(homeBodyweight, '', null, 'home'), [])
+
 const twice = `
 Day 1 (Monday): Upper Body
 Main Workout:

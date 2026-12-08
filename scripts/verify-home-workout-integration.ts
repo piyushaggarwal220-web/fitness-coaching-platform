@@ -93,6 +93,22 @@ async function verifyGymUnchanged(): Promise<void> {
     fail('gym profile resolved as non-gym')
     return
   }
+  const mixedProfile: OnboardingProfile = {
+    ...gymProfile,
+    id: 'mixed-client',
+    onboarding_data: {
+      version: 1,
+      training: { location: 'both', daysPerWeek: '4', equipmentAvailable: ['resistance_bands'] },
+    },
+  }
+  if (resolveWorkoutEnvironment(mixedProfile) !== 'both') {
+    fail('gym-and-home profile was not kept as both')
+    return
+  }
+  if (getPromptCategoryForAction('initial_workout', mixedProfile) !== 'initial_workout') {
+    fail('mixed week did not keep the gym prompt category')
+    return
+  }
   const loaded = await loadPublishedPromptsForAction('initial_workout', gymProfile)
   if (!loaded || loaded.action.category !== 'initial_workout') {
     fail('gym client did not receive gym initial workout prompt')

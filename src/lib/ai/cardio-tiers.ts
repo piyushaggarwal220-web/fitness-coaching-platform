@@ -23,7 +23,7 @@ export type CardioTierSource = {
   injuries?: string | null
   medical_notes?: string | null
   onboarding_data?: {
-    training?: { cardioTime?: string | null } | null
+    training?: { cardioTime?: string | null; exercisesDisliked?: string | null } | null
     lifestyle?: { dailySteps?: string | null } | null
     medical?: { conditions?: string | null } | null
   } | null
@@ -50,6 +50,29 @@ const ELEVATED_CARDIO_LINE_LOW_IMPACT: Record<CardioTier, string> = {
 
 /** Joint words that rule out high-impact cardio. "None" and blank answers do not match. */
 const LOWER_LIMB_JOINT_LIMIT = /\b(knees?|ankles?|hips?|achilles|shins?|feet|foot|plantar|meniscus|acl)\b/i
+
+/** Sciatica, deadlifts, and forward leans should not be given a rowing machine. */
+export function avoidsForwardLeanCardio(source: CardioTierSource): boolean {
+  const text = [
+    source?.injuries,
+    source?.medical_notes,
+    source?.onboarding_data?.medical?.conditions,
+    source?.onboarding_data?.training?.exercisesDisliked,
+  ]
+    .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+    .join(' ')
+  return /\b(sciatica|deadlifts?|lean(?:ing)? forward|forward lean)\b/i.test(text)
+}
+
+function withoutRowing(line: string): string {
+  return line
+    .replace(/,?\s*rowing machine/gi, '')
+    .replace(/,?\s*rowing/gi, '')
+    .replace(/,\s*,/g, ',')
+    .replace(/:\s*,/g, ': ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
 
 /** True when the client's injury or medical text names a knee, ankle, hip, or foot problem. */
 export function hasLowerLimbJointLimit(source: CardioTierSource): boolean {
@@ -111,5 +134,6 @@ export function applyCardioTierToText(source: CardioTierSource, cardioText: stri
   const steps = tierKeepsSteps(tier)
     ? (extractStepCount(cardioText) ?? defaultDailyStepTarget(habit))
     : null
-  return buildCardioPlanText(tier, steps, hasLowerLimbJointLimit(source))
+  const text = buildCardioPlanText(tier, steps, hasLowerLimbJointLimit(source))
+  return avoidsForwardLeanCardio(source) ? withoutRowing(text) : text
 }

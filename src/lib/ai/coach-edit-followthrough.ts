@@ -240,6 +240,31 @@ export function applyCoachDietEditsToText(current: string, instruction: string):
   return out
 }
 
+function compactPlanText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+/** The model handed back the plan it was given. */
+export function unchangedPlanRevisionHint(current: string, revised: string): string | null {
+  if (!current.trim() || !revised.trim()) return null
+  if (compactPlanText(current) !== compactPlanText(revised)) return null
+  return 'The rewrite matches the current plan. Apply the instruction in the meals or exercises. Do not return the old plan.'
+}
+
+const GYM_MACHINE = /\b(barbell|smith|leg press|lat pulldown|cable)\b/i
+
+/** A home request that came back as a gym plan. */
+export function homeWorkoutEditMissHint(instruction: string, revised: string): string | null {
+  if (!/\bhome\b/i.test(instruction)) return null
+  const gymMachine = GYM_MACHINE.test(revised)
+  if (!gymMachine) return null
+  const homeOnly = /\bhome only\b|only home|home workouts? only/i.test(instruction)
+  if (homeOnly || !/\bhome\b/i.test(revised)) {
+    return 'The instruction asked for home training. Label the home days with the word Home and remove gym machines that are not in the home equipment.'
+  }
+  return null
+}
+
 /** Retry hint when the model ignored a concrete coach instruction. */
 export function coachEditFollowthroughHint(
   section: Section,

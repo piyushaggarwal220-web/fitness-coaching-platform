@@ -74,6 +74,10 @@ export function evaluateComplexityInputs(
     reasons.push(`Height ${height} cm looks incorrect (expected ${HEIGHT_MIN_CM}–${HEIGHT_MAX_CM} cm).`)
   }
 
+  if (height === 120 && (age === null || age >= 16)) {
+    reasons.push('Height is 120 cm, the old form minimum. Enter the measured height.')
+  }
+
   if (weight !== null && (weight < WEIGHT_MIN_KG || weight > WEIGHT_MAX_KG)) {
     reasons.push(`Weight ${weight} kg looks incorrect (expected ${WEIGHT_MIN_KG}–${WEIGHT_MAX_KG} kg).`)
   }

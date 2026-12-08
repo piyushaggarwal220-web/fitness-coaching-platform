@@ -2,7 +2,7 @@ import type { CoachAiActionId } from '@/lib/coach/ai-actions'
 import type { OnboardingProfile, PromptLibraryCategory } from '@/types/database'
 
 /** Workout programming environment derived from client onboarding. */
-export type WorkoutEnvironment = 'gym' | 'home'
+export type WorkoutEnvironment = 'gym' | 'home' | 'both'
 
 export const GYM_WORKOUT_PROMPT_CATEGORIES = {
   initial: 'initial_workout',
@@ -23,8 +23,8 @@ export function isCardioCoachAction(actionId: CoachAiActionId): boolean {
 }
 
 /**
- * Resolve gym vs home workout environment from onboarding.
- * Home + equipment and home + bodyweight both map to home (one prompt handles equipment decisions).
+ * Resolve where this client trains.
+ * Home stays home. "Both" stays mixed. Only a gym answer, or a missing answer, becomes gym.
  */
 export function resolveWorkoutEnvironment(
   profile: Pick<OnboardingProfile, 'onboarding_data'>
@@ -32,8 +32,20 @@ export function resolveWorkoutEnvironment(
   const location = profile.onboarding_data?.training?.location?.trim().toLowerCase()
 
   if (location === 'home') return 'home'
-  // gym, both, or unknown → gym (preserves existing gym behaviour)
+  if (location === 'both') return 'both'
   return 'gym'
+}
+
+/** Home sessions inside a week that also uses the gym. */
+export function mixedGymHomeConstraintLines(homeEquipment: string[]): string[] {
+  const kit = homeEquipment.filter(Boolean).join(', ') || 'bodyweight only'
+  return [
+    '- GYM AND HOME (HARD): this client trains in both places. Do not write a gym-only week.',
+    `- At least one training day must be a home session. When they train 4 or more days, about half the training days are home sessions. Home equipment only: ${kit}.`,
+    '- Put the word Home in that day title, for example "Day 3 (Wednesday): Home Lower".',
+    '- A home session must not use a barbell, Smith machine, leg press, hack squat, cable station, or lat pulldown unless that exact item is in the home equipment list.',
+    '- The other training days are gym days and follow the gym station list.',
+  ]
 }
 
 export function resolveWorkoutPromptCategory(
@@ -42,15 +54,13 @@ export function resolveWorkoutPromptCategory(
 ): PromptLibraryCategory {
   const initial =
     actionId === 'initial_workout' || actionId === 'initial_cardio'
+  // Mixed weeks use the gym library prompt. Hard constraints add the home days.
+  const home = environment === 'home'
   if (initial) {
-    return environment === 'home'
-      ? HOME_WORKOUT_PROMPT_CATEGORIES.initial
-      : GYM_WORKOUT_PROMPT_CATEGORIES.initial
+    return home ? HOME_WORKOUT_PROMPT_CATEGORIES.initial : GYM_WORKOUT_PROMPT_CATEGORIES.initial
   }
 
-  return environment === 'home'
-    ? HOME_WORKOUT_PROMPT_CATEGORIES.weekly
-    : GYM_WORKOUT_PROMPT_CATEGORIES.weekly
+  return home ? HOME_WORKOUT_PROMPT_CATEGORIES.weekly : GYM_WORKOUT_PROMPT_CATEGORIES.weekly
 }
 
 export function isHomeWorkoutPromptCategory(category: PromptLibraryCategory): boolean {

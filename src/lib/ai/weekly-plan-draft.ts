@@ -436,6 +436,7 @@ export async function generateWeeklyPlanDraft(input: {
     }
 
     let workoutForm: PlanFormData
+    let keptCurrentWorkout = false
     try {
       const workoutResult = await generatePlan({
         profile: profileTyped,
@@ -466,6 +467,7 @@ export async function generateWeeklyPlanDraft(input: {
         error instanceof GeneratePlanError && failedWorkoutRewriteCanKeepCurrent(message)
       if (!structureFailed || !active?.workout_plan?.trim()) throw error
       console.warn('[weekly-plan] kept the current workout after a broken rewrite', message.slice(0, 240))
+      keptCurrentWorkout = true
       workoutForm = workoutFormFromActive(input.clientId, active)
     }
 
@@ -511,7 +513,14 @@ export async function generateWeeklyPlanDraft(input: {
       activePlan: active,
       draftPlan: draftContext,
       mergedNotes: merged.coach_notes,
-      coachInstructions: coachNote,
+      coachInstructions: [
+        coachNote,
+        keptCurrentWorkout
+          ? 'The workout text was not changed. Do not tell the client their exercises, split, or training days were updated.'
+          : null,
+      ]
+        .filter(Boolean)
+        .join('\n'),
     })
 
     const lifestyle = applyLifestyleGuidance(

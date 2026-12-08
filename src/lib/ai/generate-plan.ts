@@ -956,7 +956,8 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       const structure = assessWorkoutStructure(
         workoutProse(plan),
         input.activePlan?.workout_plan,
-        checkinNote
+        checkinNote,
+        workoutEnvironment
       )
       if (structure.length > 0) {
         lastValidationError = structure[0] ?? 'Workout structure failed.'
