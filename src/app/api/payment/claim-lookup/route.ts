@@ -35,6 +35,8 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       alreadyClaimed: purchase.alreadyClaimed,
+      onboardingComplete: purchase.onboardingComplete,
+      canSetPassword: purchase.canSetPassword,
       customerEmail: purchase.customerEmail,
       customerName: purchase.customerName,
       planSlug: purchase.planSlug,

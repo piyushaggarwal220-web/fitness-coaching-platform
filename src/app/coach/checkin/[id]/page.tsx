@@ -15,6 +15,7 @@ import {
   formatWaistChange,
   formatWeightChange,
   parseCoachResponse,
+  parseDietPrefsFromNotes,
   serializeCoachResponse,
 } from '@/lib/checkin';
 import {
@@ -375,6 +376,37 @@ export default function CoachCheckinDetailPage() {
             </p>
           </section>
         )}
+
+        {isWeekly && (() => {
+          const prefs = parseDietPrefsFromNotes(checkin.notes)
+          if (!prefs.diet_plan_preference && !prefs.diet_day_pattern) return null
+          return (
+            <section style={styles.card}>
+              <h2 style={styles.cardTitle}>Diet preference this week</h2>
+              {prefs.diet_plan_preference ? (
+                <InfoRow
+                  label="Keep or change"
+                  value={
+                    prefs.diet_plan_preference === 'keep'
+                      ? 'Keep this diet'
+                      : prefs.diet_plan_preference === 'change'
+                        ? 'Change the diet / plan'
+                        : prefs.diet_plan_preference
+                  }
+                />
+              ) : null}
+              {prefs.diet_day_pattern ? (
+                <InfoRow label="Day pattern" value={prefs.diet_day_pattern} />
+              ) : null}
+              {prefs.diet_same_days.length > 0 ? (
+                <InfoRow label="Same meal days" value={prefs.diet_same_days.join(', ')} />
+              ) : null}
+              {prefs.diet_different_days.length > 0 ? (
+                <InfoRow label="Different meal days" value={prefs.diet_different_days.join(', ')} />
+              ) : null}
+            </section>
+          )
+        })()}
 
         {checkin.pain_injuries && (
           <section style={styles.card}>

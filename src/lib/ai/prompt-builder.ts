@@ -12,6 +12,7 @@ import {
 import { buildMetabolicFluxSection, shouldApplyHighFluxRules } from '@/lib/ai/metabolic-flux'
 import type { CoachAiActionId } from '@/lib/coach/ai-actions'
 import { mixedGymHomeConstraintLines, resolveWorkoutEnvironment } from '@/lib/ai/workout-prompt-selection'
+import { parseDietPrefsFromNotes } from '@/lib/checkin'
 import { getOnboardingLabel, gymEquipmentConstraintLines, nightShiftHardConstraint } from '@/lib/onboarding'
 import { clientCoachNotes } from '@/lib/plan-metadata'
 import {
@@ -260,6 +261,36 @@ function buildCheckinSection(
     `- Workout volume: ${workoutVolumeLabel(checkin.workout_volume)}`,
     `- Notes: ${hasMeaningfulText(checkin.notes) ? checkin.notes!.trim() : 'None'}`,
   ]
+
+  // Diet keep/change + same/different day answers are stored in notes by the weekly check-in.
+  const prefs = parseDietPrefsFromNotes(checkin.notes)
+  if (prefs.diet_plan_preference) {
+    lines.push(
+      `- Diet plan preference (HARD for next update): ${
+        prefs.diet_plan_preference === 'keep'
+          ? 'KEEP the current diet foods and structure; only adjust portions if needed'
+          : 'CHANGE the diet — rebuild meals as needed while respecting allergies, dislikes, and preferences'
+      }`
+    )
+  }
+  if (prefs.diet_day_pattern) {
+    lines.push(`- Diet day pattern: ${prefs.diet_day_pattern}`)
+    if (prefs.diet_day_pattern === 'same_every_day') {
+      lines.push(
+        '- Use the same meals every day (vary only if calorie/protein requires a small portion change).'
+      )
+    } else if (prefs.diet_day_pattern === 'different_every_day') {
+      lines.push('- Vary meals across most days while staying inside allowed foods.')
+    } else if (prefs.diet_day_pattern === 'mixed') {
+      if (prefs.diet_same_days.length) {
+        lines.push(`- Keep the SAME meals on: ${prefs.diet_same_days.join(', ')}`)
+      }
+      if (prefs.diet_different_days.length) {
+        lines.push(`- Use DIFFERENT meals on: ${prefs.diet_different_days.join(', ')}`)
+      }
+    }
+  }
+
   return lines.join('\n')
 }
 

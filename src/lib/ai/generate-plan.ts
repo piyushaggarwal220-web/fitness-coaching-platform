@@ -4,6 +4,7 @@ import {
   DEFAULTS,
   LIMITS,
   PLAN_GENERATION_TEMPERATURE,
+  PLAN_QUALITY_MAX_ATTEMPTS,
   isSupportPlanAction,
   resolvePlanGenerationModel,
 } from '@/lib/ai/config'
@@ -233,7 +234,24 @@ const RETRY_INSTRUCTIONS = [
 ].join(' ')
 
 const COMPLETENESS_RETRY_PREFIX =
-  'COMPLETENESS FIX REQUIRED: The previous plan was incomplete. '
+  'DIAGNOSE & FIX REQUIRED: The previous plan failed quality checks. Correct these exact issues before regenerating: '
+
+function buildDiagnoseHint(params: {
+  attempt: number
+  reason: string
+  missing?: string[]
+  stage: 'schema' | 'completeness' | 'preference' | 'safety' | 'parse'
+}): string {
+  const missing =
+    params.missing && params.missing.length > 0
+      ? ` Missing: ${params.missing.join('; ')}.`
+      : ''
+  return [
+    `Attempt ${params.attempt} failed at stage=${params.stage}.`,
+    `Reason: ${params.reason}.${missing}`,
+    'Return a complete corrected plan JSON that resolves every listed issue.',
+  ].join(' ')
+}
 
 const CLIENT_FACING_PLAN_STYLE_INSTRUCTIONS = [
   '# Client-Facing Writing Style',
@@ -695,12 +713,12 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
   const validationMode = input.validationMode ?? 'full'
   const maxAttempts =
     providerMode === 'mock'
-      ? 1
+      ? PLAN_QUALITY_MAX_ATTEMPTS.supportOrMock
       : supportSection
-        ? 1
+        ? PLAN_QUALITY_MAX_ATTEMPTS.supportOrMock
         : validationMode === 'nutrition_focus' || validationMode === 'full'
-          ? 5
-          : 3
+          ? PLAN_QUALITY_MAX_ATTEMPTS.nutritionOrFull
+          : PLAN_QUALITY_MAX_ATTEMPTS.otherCore
 
   const dietPreferenceBoost = (() => {
     const pref = input.profile.diet_preference
@@ -867,8 +885,12 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
         // Transient/quota blips used to abort the whole generatePlan call even when
         // validation retries remained — retry those in this outer loop.
         if (shouldRetryProviderError(err, attempt, maxAttempts)) {
-          completenessHint =
-            'Previous provider call failed transiently. Generate the complete plan again from scratch.'
+          completenessHint = buildDiagnoseHint({
+            attempt: attempt + 1,
+            stage: 'parse',
+            reason:
+              'Previous provider call failed transiently. Generate the complete plan again from scratch.',
+          })
           continue
         }
         throw new GeneratePlanError(lastValidationError, { cause: err })
@@ -882,16 +904,24 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
 
     if (!response.text?.trim()) {
       lastValidationError = 'Model returned an empty plan response.'
-      completenessHint =
-        'Previous response was empty. Return ONLY the complete JSON plan object with every required day.'
+      completenessHint = buildDiagnoseHint({
+        attempt: attempt + 1,
+        stage: 'parse',
+        reason:
+          'Previous response was empty. Return ONLY the complete JSON plan object with every required day.',
+      })
       continue
     }
 
     if (response.stopReason === 'max_tokens') {
       lastValidationError =
         'Plan response was truncated (hit max output tokens). Retrying with a complete week required.'
-      completenessHint =
-        'Previous output was cut off. Write the COMPLETE plan with every required day. Use the full output budget for a better plan. Cut only fluff commentary if space is tight — never skip days or meals.'
+      completenessHint = buildDiagnoseHint({
+        attempt: attempt + 1,
+        stage: 'completeness',
+        reason:
+          'Previous output was cut off. Write the COMPLETE plan with every required day. Use the full output budget. Cut only fluff commentary if space is tight — never skip days or meals.',
+      })
       continue
     }
 
@@ -900,7 +930,11 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
     })
     if (!parsed.plan) {
       lastValidationError = parsed.error ?? 'Invalid plan JSON.'
-      completenessHint = null
+      completenessHint = buildDiagnoseHint({
+        attempt: attempt + 1,
+        stage: 'schema',
+        reason: lastValidationError,
+      })
       continue
     }
 
@@ -914,7 +948,19 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       })
       if (!completeness.ok) {
         lastValidationError = completeness.error ?? 'Plan incomplete.'
-        completenessHint = completeness.error
+        completenessHint = buildDiagnoseHint({
+          attempt: attempt + 1,
+          stage: 'completeness',
+          reason: lastValidationError,
+          missing: [
+            ...(completeness.dietDays.length > 0
+              ? [`diet days found: ${completeness.dietDays.join(', ')}`]
+              : ['diet days found: none']),
+            ...(completeness.workoutDays.length > 0
+              ? [`workout days found: ${completeness.workoutDays.join(', ')}`]
+              : []),
+          ],
+        })
         continue
       }
     }
@@ -926,8 +972,12 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       classifyPlanText(workoutProse(plan)) === 'diet'
     ) {
       lastValidationError = 'Workout plan is a diet. Write the training sessions only.'
-      completenessHint =
-        'workout_plan contained meals. Write only the workout: Warm-up, Main Workout, and sets x reps. Do not write breakfast, lunch, dinner, or a diet plan.'
+      completenessHint = buildDiagnoseHint({
+        attempt: attempt + 1,
+        stage: 'schema',
+        reason:
+          'workout_plan contained meals. Write only the workout: Warm-up, Main Workout, and sets x reps. Do not write breakfast, lunch, dinner, or a diet plan.',
+      })
       continue
     }
 
@@ -938,8 +988,12 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       classifyPlanText(collectDietProse(plan.nutrition_plan.meals)) === 'workout'
     ) {
       lastValidationError = 'Diet plan is a workout. Write the meals only.'
-      completenessHint =
-        'nutrition_plan contained a training schedule. Write only the diet for Day 1 (Monday) through Day 7 (Sunday). Do not write sets, warm-ups, or exercises.'
+      completenessHint = buildDiagnoseHint({
+        attempt: attempt + 1,
+        stage: 'schema',
+        reason:
+          'nutrition_plan contained a training schedule. Write only the diet for Day 1 (Monday) through Day 7 (Sunday). Do not write sets, warm-ups, or exercises.',
+      })
       continue
     }
 
@@ -961,7 +1015,11 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       )
       if (structure.length > 0) {
         lastValidationError = structure[0] ?? 'Workout structure failed.'
-        completenessHint = structure.join(' ')
+        completenessHint = buildDiagnoseHint({
+          attempt: attempt + 1,
+          stage: 'completeness',
+          reason: structure.join(' '),
+        })
         continue
       }
     }
@@ -983,7 +1041,11 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       )
       if (dietMiss) {
         lastValidationError = dietMiss
-        completenessHint = dietMiss
+        completenessHint = buildDiagnoseHint({
+          attempt: attempt + 1,
+          stage: 'preference',
+          reason: dietMiss,
+        })
         continue
       }
     }
@@ -1014,7 +1076,11 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       if (!safety.ok) {
         lastValidationError = safety.error
         if (attempt < maxAttempts - 1) {
-          completenessHint = safety.hint
+          completenessHint = buildDiagnoseHint({
+            attempt: attempt + 1,
+            stage: 'safety',
+            reason: safety.hint || safety.error,
+          })
           continue
         }
         const authoritative = getAuthoritativeNutritionCalories(plan.nutrition_plan, {
@@ -1049,8 +1115,12 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
         lastValidationError =
           'Diet copied the same meals onto every day even though the client asked for variety.'
         if (attempt < maxAttempts - 1) {
-          completenessHint =
-            'Client asked for meal variety. Prefer rotating foods from their intake meals, favorites, fruits, and vegetables. Do not invent a random cuisine. Coach-named foods still win.'
+          completenessHint = buildDiagnoseHint({
+            attempt: attempt + 1,
+            stage: 'preference',
+            reason:
+              'Client asked for meal variety. Prefer rotating foods from their intake meals, favorites, fruits, and vegetables. Do not invent a random cuisine. Coach-named foods still win.',
+          })
           continue
         }
         throw new GeneratePlanError(
@@ -1066,7 +1136,11 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       if (!preferenceSafety.ok) {
         lastValidationError = preferenceSafety.error
         if (attempt < maxAttempts - 1) {
-          completenessHint = preferenceSafety.hint
+          completenessHint = buildDiagnoseHint({
+            attempt: attempt + 1,
+            stage: 'preference',
+            reason: preferenceSafety.hint || preferenceSafety.error,
+          })
           continue
         }
         throw new GeneratePlanError(

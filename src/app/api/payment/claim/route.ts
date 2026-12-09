@@ -58,8 +58,7 @@ export async function POST(request: Request) {
 
     if (result.alreadyClaimed) {
       const session = await establishPurchaseSession(result.email, password)
-      // The login URL carries no email: pages reach Meta through the pixel.
-      const loginParams = new URLSearchParams({ setup: '1' })
+      // Password may have just been synced for incomplete setup / claim-token reopen.
       if (session.ok) {
         return NextResponse.json({
           success: true,
@@ -71,6 +70,19 @@ export async function POST(request: Request) {
           redirectTo: '/onboarding',
         })
       }
+      if (!result.needsLogin) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              'Password saved, but automatic sign-in failed. Please use the login page with your new password.',
+            redirectTo: '/login',
+          },
+          { status: 500 }
+        )
+      }
+      // The login URL carries no email: pages reach Meta through the pixel.
+      const loginParams = new URLSearchParams({ setup: '1' })
       return NextResponse.json({
         success: true,
         alreadyClaimed: true,

@@ -39,17 +39,24 @@ export const DEFAULTS = {
 export const LIMITS = {
   /**
    * Full diet/workout weeks (every day written out, no cross-day shortcuts) need
-   * the model’s full output ceiling — lower values produced truncated / half plans.
+   * a high output ceiling — truncated plans came from lower caps.
    */
-  MAX_PLAN_TOKENS: 64000,
+  MAX_PLAN_TOKENS: 100000,
   /** Cardio / supplements / coach notes — shorter outputs, still roomy enough to finish. */
-  MAX_SUPPORT_PLAN_TOKENS: 16384,
+  MAX_SUPPORT_PLAN_TOKENS: 32768,
   /**
    * Section edits must return the full revised week text (same completeness rules
    * as generation), so use the same ceiling as plan generation.
    */
-  MAX_SECTION_EDIT_TOKENS: 64000,
-  MAX_CHECKIN_TOKENS: 8192,
+  MAX_SECTION_EDIT_TOKENS: 100000,
+  MAX_CHECKIN_TOKENS: 12288,
+} as const
+
+/** Quality regeneration attempts for diet/workout before failing the job. */
+export const PLAN_QUALITY_MAX_ATTEMPTS = {
+  nutritionOrFull: 12,
+  otherCore: 8,
+  supportOrMock: 1,
 } as const
 
 /** Slightly lower temperature for diet/workout — fewer invented mistakes. */

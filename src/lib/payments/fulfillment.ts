@@ -570,6 +570,9 @@ export async function lookupClaimablePurchase(input: {
   planSlug: string
   planName: string
   alreadyClaimed: boolean
+  /** False when create-account should still collect a password (incomplete setup). */
+  onboardingComplete: boolean
+  canSetPassword: boolean
 }> {
   const admin = createAdminClient()
   let purchase: PurchaseRow | null = null
@@ -655,13 +658,29 @@ export async function lookupClaimablePurchase(input: {
     )
   }
 
+  const alreadyClaimed = linkState === 'already_claimed'
+  let onboardingComplete = false
+  if (alreadyClaimed && purchase.user_id) {
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('onboarding_complete')
+      .eq('id', purchase.user_id)
+      .maybeSingle()
+    onboardingComplete = profile?.onboarding_complete === true
+  }
+
+  // Claim token proves inbox ownership. Incomplete onboarding may use receipt too.
+  const canSetPassword = !alreadyClaimed || viaToken || !onboardingComplete
+
   return {
     purchaseId: purchase.id,
     customerEmail: purchase.customer_email,
     customerName: purchase.customer_name,
     planSlug: purchase.plan_slug,
     planName: purchase.plan_name,
-    alreadyClaimed: linkState === 'already_claimed',
+    alreadyClaimed,
+    onboardingComplete,
+    canSetPassword,
   }
 }
 
@@ -698,6 +717,42 @@ export async function claimPurchaseWithPassword(
     if (!purchase.user_id) {
       throw new Error('This payment already has an account. Please sign in.')
     }
+
+    // Setup email / receipt often reopen after the first claim. If they never
+    // finished onboarding (or they still have a valid claim token proving email
+    // ownership), let them set/update the password instead of dead-ending on
+    // "already set up" with a password they do not remember.
+    const claimedViaToken = Boolean(input.token?.trim())
+    const { data: claimedProfile } = await admin
+      .from('profiles')
+      .select('onboarding_complete, name')
+      .eq('id', purchase.user_id)
+      .maybeSingle()
+    const isFirstTimeClientSetup = claimedProfile?.onboarding_complete !== true
+    if (claimedViaToken || isFirstTimeClientSetup) {
+      const name = (
+        input.name?.trim() ||
+        purchase.customer_name ||
+        claimedProfile?.name ||
+        ''
+      ).trim() || 'Member'
+      await syncAuthCredentials(purchase.user_id, email, password, name)
+      logPurchaseStep('auth_password_synced_after_claim', {
+        email,
+        userId: purchase.user_id,
+        claimedViaToken,
+        isFirstTimeClientSetup,
+      })
+      return {
+        userId: purchase.user_id,
+        purchaseId: purchase.id,
+        isNewUser: false,
+        email,
+        needsLogin: false,
+        alreadyClaimed: true,
+      }
+    }
+
     logPurchaseStep('claim_already_complete', { email, purchaseId: purchase.id })
     return {
       userId: purchase.user_id,

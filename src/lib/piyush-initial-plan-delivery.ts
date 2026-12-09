@@ -81,16 +81,18 @@ export async function deliverPiyushInitialPlan(
   )
   if (activated.error) return activated
 
-  const delivered = NotificationTemplates.planDelivered('Your first coaching plan')
+  const deliveryBody =
+    'Hi, this is Piyush Aggarwal. Your initial plan is ready. This is not the final plan. If you want edits, tell me here. If you do not want any edits, start following the plan as soon as you can.'
+  const delivered = NotificationTemplates.planDelivered('Your initial plan is ready')
   await sendNotification({
     userId: input.clientId,
     ...delivered,
-    body: 'Your first diet and workout plan is ready. Open My Plan to get started.',
+    body: deliveryBody,
     metadata: {
       ...delivered.metadata,
       planId: input.planId,
       piyushAutoDeliver: true,
-      messageSnippet: 'Your first coaching plan is ready in the Lurvox app.',
+      messageSnippet: deliveryBody,
     },
     idempotencyKey: `piyush-initial-plan-delivered:${input.planId}`,
   })

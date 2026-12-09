@@ -96,6 +96,102 @@ export const INITIAL_WEEKLY_FORM: WeeklyCheckinFormData = {
   workout_intensity: 'decide',
   workout_volume: 'decide',
   wants_plan_update: '',
+  diet_plan_preference: '',
+  diet_day_pattern: '',
+  diet_same_days: [],
+  diet_different_days: [],
+}
+
+export const DIET_PLAN_PREFERENCE_OPTIONS = [
+  { value: 'keep', label: 'Keep this diet' },
+  { value: 'change', label: 'Change the diet / plan' },
+] as const
+
+export const DIET_DAY_PATTERN_OPTIONS = [
+  { value: 'same_every_day', label: 'Same meals every day' },
+  { value: 'mixed', label: 'Some days the same, some days different' },
+  { value: 'different_every_day', label: 'Different meals most days' },
+] as const
+
+export function encodeDietPrefsForNotes(data: WeeklyCheckinFormData): string {
+  const lines = [
+    `Diet plan preference: ${data.diet_plan_preference || 'not set'}`,
+    `Diet day pattern: ${data.diet_day_pattern || 'not set'}`,
+  ]
+  if (data.diet_day_pattern === 'mixed') {
+    lines.push(
+      `Same meal days: ${(data.diet_same_days ?? []).join(', ') || 'none'}`,
+      `Different meal days: ${(data.diet_different_days ?? []).join(', ') || 'none'}`
+    )
+  }
+  return lines.join('\n')
+}
+
+export function mergeWeeklyCheckinNotes(data: WeeklyCheckinFormData): string {
+  const prefs = encodeDietPrefsForNotes(data)
+  const notes = data.additional_notes.trim()
+  return notes ? `${prefs}\n\n${notes}` : prefs
+}
+
+export function parseDietPrefsFromNotes(notes: string | null | undefined): {
+  diet_plan_preference: string
+  diet_day_pattern: string
+  diet_same_days: string[]
+  diet_different_days: string[]
+  clientNotes: string
+} {
+  const raw = (notes ?? '').trim()
+  if (!raw) {
+    return {
+      diet_plan_preference: '',
+      diet_day_pattern: '',
+      diet_same_days: [],
+      diet_different_days: [],
+      clientNotes: '',
+    }
+  }
+  const lines = raw.split(/\r?\n/)
+  let diet_plan_preference = ''
+  let diet_day_pattern = ''
+  let diet_same_days: string[] = []
+  let diet_different_days: string[] = []
+  const rest: string[] = []
+  for (const line of lines) {
+    const pref = line.match(/^Diet plan preference:\s*(.+)$/i)
+    if (pref) {
+      diet_plan_preference = pref[1]!.trim()
+      continue
+    }
+    const pattern = line.match(/^Diet day pattern:\s*(.+)$/i)
+    if (pattern) {
+      diet_day_pattern = pattern[1]!.trim()
+      continue
+    }
+    const same = line.match(/^Same meal days:\s*(.+)$/i)
+    if (same) {
+      diet_same_days = same[1]!
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part && part !== 'none')
+      continue
+    }
+    const different = line.match(/^Different meal days:\s*(.+)$/i)
+    if (different) {
+      diet_different_days = different[1]!
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part && part !== 'none')
+      continue
+    }
+    rest.push(line)
+  }
+  return {
+    diet_plan_preference,
+    diet_day_pattern,
+    diet_same_days,
+    diet_different_days,
+    clientNotes: rest.join('\n').trim(),
+  }
 }
 
 function isScoreValid(value: string): boolean {
@@ -220,6 +316,20 @@ export function validateWeeklyCheckinForm(
   for (const section of WEEKLY_CHECKIN_SECTIONS) {
     const error = validateWeeklyCheckinSection(section, data, photos, options)
     if (error) return error
+  }
+  if (data.diet_plan_preference !== 'keep' && data.diet_plan_preference !== 'change') {
+    return 'Choose whether to keep this diet or change the plan.'
+  }
+  if (!data.diet_day_pattern) {
+    return 'Choose whether you want the same meals every day, mixed days, or different most days.'
+  }
+  if (data.diet_day_pattern === 'mixed') {
+    if ((data.diet_same_days ?? []).length === 0) {
+      return 'Pick at least one day that should stay the same.'
+    }
+    if ((data.diet_different_days ?? []).length === 0) {
+      return 'Pick at least one day that should be different.'
+    }
   }
   return null
 }

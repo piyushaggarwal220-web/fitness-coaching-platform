@@ -130,8 +130,12 @@ assert.doesNotMatch(read('src/app/api/payment/verify/route.ts'), /issuePurchaseC
 assert.doesNotMatch(read('src/lib/payments/complete-checkout-payment.ts'), /issuePurchaseClaimToken/)
 assert.match(read('src/app/api/payment/claim/route.ts'), /result\.alreadyClaimed/)
 assert.match(read('src/app/api/payment/claim-lookup/route.ts'), /alreadyClaimed: purchase\.alreadyClaimed/)
+assert.match(read('src/app/api/payment/claim-lookup/route.ts'), /canSetPassword: purchase\.canSetPassword/)
+assert.match(read('src/lib/payments/fulfillment.ts'), /auth_password_synced_after_claim/)
 assert.match(read('src/app/create-account/page.tsx'), /accountReady/)
+assert.match(read('src/app/create-account/page.tsx'), /canSetPassword/)
 assert.match(read('src/app/login/page.tsx'), /setupReady/)
+assert.match(read('src/app/reset-password/page.tsx'), /\/onboarding/)
 
 console.log('✓ Payment operation schema has durable idempotency')
 console.log('✓ Claim tokens remain hashed at rest')

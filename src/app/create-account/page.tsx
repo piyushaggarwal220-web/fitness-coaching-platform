@@ -61,12 +61,20 @@ function CreateAccountForm() {
       planName?: string
       planSlug?: string
       alreadyClaimed?: boolean
+      onboardingComplete?: boolean
+      canSetPassword?: boolean
     }) => {
       setEmail(data.customerEmail ?? '')
       setName(data.customerName ?? '')
       setPlanName(data.planName ?? '')
       setPlanSlug(typeof data.planSlug === 'string' ? data.planSlug : '')
-      if (data.alreadyClaimed) {
+      // Only lock the form when setup is fully done. Incomplete claims still need
+      // a password form (people reopen the email after forgetting the first try).
+      const lockToSignIn =
+        data.alreadyClaimed === true &&
+        data.canSetPassword === false &&
+        data.onboardingComplete === true
+      if (lockToSignIn) {
         setAccountReady(true)
         clearSetupHandoff()
         return true
@@ -210,6 +218,9 @@ function CreateAccountForm() {
             : planName
               ? `Payment received for ${planName}. Create your login password to continue.`
               : 'Create your login password to unlock onboarding. If you left after paying, use your email and Razorpay payment ID.'}
+          {!accountReady && email && mode !== 'receipt'
+            ? ' If you already tried once, enter a new password here and continue.'
+            : ''}
         </p>
 
         {lookingUp && <p style={styles.hint}>Payment received. Loading your setup…</p>}

@@ -70,7 +70,11 @@ function SetPasswordInner() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, password }),
       })
-      const data = await res.json()
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string
+        email?: string
+        redirectTo?: string
+      }
       if (!res.ok) {
         setError(typeof data.error === 'string' ? data.error : 'Could not finish enrollment')
         setLoading(false)
@@ -89,8 +93,13 @@ function SetPasswordInner() {
         return
       }
       router.replace(data.redirectTo || '/onboarding')
-    } catch {
-      setError('Something went wrong. Try again.')
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : ''
+      setError(
+        /failed to fetch|networkerror|load failed/i.test(raw)
+          ? 'Network error while saving. Check your connection and try again.'
+          : raw || 'Something went wrong. Try again.'
+      )
       setLoading(false)
     }
   }

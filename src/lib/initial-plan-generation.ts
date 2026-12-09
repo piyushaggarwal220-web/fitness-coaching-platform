@@ -32,6 +32,7 @@ import {
   latestPurchasePlanSlug,
 } from '@/lib/payments/digital-purchase'
 import { autoDeliverDigitalPlan } from '@/lib/payments/digital-delivery'
+import { recheckAndRepairInitialPlan } from '@/lib/ai/plan-recheck'
 import { deliverPiyushInitialPlan } from '@/lib/piyush-initial-plan-delivery'
 import { clientHasDeliveredPlanStrict } from '@/lib/plans-delivery-guard'
 import { digitalPlanSections, isDigitalPlanSlug } from '@/lib/payments/plans'
@@ -429,7 +430,7 @@ export async function processInitialPlanGeneration(jobId: string): Promise<void>
 
     // Persist a publishable core draft before optional cardio/supplement calls.
     // If the serverless isolate is killed mid-pipeline, coaches still get diet+workout.
-    const coreForm: PlanFormData = mergePlanForms(diet, {
+    let coreForm: PlanFormData = mergePlanForms(diet, {
       workout_plan: workout.workout_plan,
       cardio_plan: '',
       supplement_plan: '',
@@ -438,6 +439,33 @@ export async function processInitialPlanGeneration(jobId: string): Promise<void>
       coach_notes: isDigital ? digitalCoachNotes : '',
       title: isDigital ? 'Customised Plan' : 'Complete Coaching Plan (Draft)',
     })
+
+    // Second AI coach recheck before ready / auto-delivery. One repair regen on fail.
+    if (needDiet && needWorkout) {
+      try {
+        const repaired = await recheckAndRepairInitialPlan({
+          profile,
+          form: coreForm,
+          clientJourney,
+        })
+        coreForm = repaired.form
+        if (repaired.repaired) {
+          console.info(
+            '[initial-plan-generation] plan recheck repair applied',
+            {
+              clientId: profile.id,
+              fixCount: repaired.recheck.fixes.length,
+              postPass: repaired.postRepairRecheck?.pass ?? null,
+            }
+          )
+        }
+      } catch (recheckErr) {
+        console.warn(
+          '[initial-plan-generation] plan recheck skipped after error',
+          recheckErr instanceof Error ? recheckErr.message : recheckErr
+        )
+      }
+    }
 
     const deliveredGuard = await clientHasDeliveredPlanStrict(admin, profile.id)
     if (deliveredGuard.error) {

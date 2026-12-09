@@ -130,8 +130,27 @@ export default function ResetPasswordPage() {
       if (res.ok && data.success) {
         setDone(true)
         setLoading(false)
+        // Incomplete clients belong on onboarding, not the dashboard.
+        let nextPath = '/onboarding'
+        try {
+          const {
+            data: { user: currentUser },
+          } = await supabase.auth.getUser()
+          if (currentUser?.id) {
+            const { data: profile } = await supabase
+              .from('profiles')
+              .select('onboarding_complete')
+              .eq('id', currentUser.id)
+              .maybeSingle()
+            if (profile?.onboarding_complete === true) {
+              nextPath = '/dashboard'
+            }
+          }
+        } catch {
+          nextPath = '/onboarding'
+        }
         setTimeout(() => {
-          router.replace('/dashboard')
+          router.replace(nextPath)
         }, 1200)
         return
       }
@@ -158,8 +177,13 @@ export default function ResetPasswordPage() {
         setError(sanitizeAuthPasswordError(message) ?? message)
       }
       setLoading(false)
-    } catch {
-      setError('Something went wrong. Try again.')
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : ''
+      setError(
+        /failed to fetch|networkerror|load failed/i.test(raw)
+          ? 'Network error while saving. Check your connection and try again.'
+          : raw || 'Something went wrong. Try again.'
+      )
       setLoading(false)
     }
   }
@@ -200,7 +224,7 @@ export default function ResetPasswordPage() {
               lineHeight: 1.55,
             }}
           >
-            Password updated. Taking you to your dashboard…
+            Password updated. Taking you to the next step…
           </div>
         )}
 

@@ -11,17 +11,26 @@ import { Input, Slider, TextArea } from '@/components/ui/Input';
 import { PhotoSourceControl } from '@/components/ui/PhotoSourceControl';
 import { MeasurementScroller, NumberScroller } from '@/components/ui/MeasurementScroller';
 import { PhotoCompareStrip } from '@/components/journey/PhotoCompareStrip';
+import { OneQuestionShell } from '@/components/onboarding/OneQuestionShell';
 import {
   INITIAL_WEEKLY_FORM,
   CHECKIN_SPLIT_PREFERENCE_OPTIONS,
+  DIET_DAY_PATTERN_OPTIONS,
+  DIET_PLAN_PREFERENCE_OPTIONS,
   WORKOUT_INTENSITY_OPTIONS,
   WORKOUT_VOLUME_OPTIONS,
   areProgressPhotosOptional,
+  mergeWeeklyCheckinNotes,
   uploadCheckinPhoto,
   validateWeeklyCheckinForm,
-  validateWeeklyCheckinSection,
 } from '@/lib/checkin';
-import { CARDIO_TIME_OPTIONS } from '@/lib/onboarding';
+import {
+  activeCheckinQuestions,
+  questionById,
+  questionIndexForId,
+  validateCheckinQuestion,
+} from '@/lib/checkin/question-flow';
+import { CARDIO_TIME_OPTIONS, WEEKDAY_OPTIONS } from '@/lib/onboarding';
 import { getCheckinUnavailableReason, isCheckinAvailableToday } from '@/lib/checkin-schedule';
 import { offersSundayPlanChoice } from '@/lib/plan-update-cadence';
 import { brandTitle } from '@/lib/brand';
@@ -31,7 +40,7 @@ import { readApiJson } from '@/lib/api-response';
 import { authenticateClient } from '@/lib/onboarding';
 import { PUBLIC_DEMO_READ_ONLY_MESSAGE, isPublicDemoEmail } from '@/lib/public-demo';
 import { requestComplexityRecalculation } from '@/lib/complexity/client';
-import { SlideTransition, SuccessState } from '@/components/motion'
+import { SuccessState } from '@/components/motion'
 import { mobileStyles } from '@/lib/mobile-styles';
 import { clientColors as colors, spacing } from '@/lib/design-tokens';
 import { validatePhotoFiles } from '@/lib/photo';
@@ -40,8 +49,9 @@ import type { Checkin, OnboardingProfile, Plan, WeeklyCheckinFormData } from '@/
 const supabase = createClient();
 
 type PhotoKey = 'front' | 'side' | 'back';
-const SECTIONS = ['measurements', 'scores', 'progress', 'photos'] as const;
-type Section = typeof SECTIONS[number];
+type DietDayField = 'diet_same_days' | 'diet_different_days';
+
+const WEEKDAY_ORDER: string[] = WEEKDAY_OPTIONS.map((option) => option.value);
 
 type PreviousPhotos = {
   front: string | null
@@ -68,8 +78,7 @@ export default function CheckinPage() {
   const [reportCheckinId, setReportCheckinId] = useState<string | null>(null);
   const [available, setAvailable] = useState(false);
   const [unavailableReason, setUnavailableReason] = useState<string>('');
-  const [currentSection, setCurrentSection] = useState<Section>('measurements');
-  const [slideDirection, setSlideDirection] = useState<'forward' | 'back'>('forward');
+  const [questionId, setQuestionId] = useState<string>('');
   const [planSlug, setPlanSlug] = useState<string | null>(null);
 
   useEffect(() => {
@@ -175,6 +184,11 @@ export default function CheckinPage() {
     setError('');
   };
 
+  const updateForm = (patch: Partial<WeeklyCheckinFormData>) => {
+    setForm((prev) => ({ ...prev, ...patch }));
+    setError('');
+  };
+
   const handlePhoto = (key: PhotoKey) => (files: File[]) => {
     const file = files[0] ?? null;
     const validationError = file ? validatePhotoFiles([file]) : null;
@@ -196,47 +210,83 @@ export default function CheckinPage() {
     setError('');
   };
 
-  const sectionIndex = SECTIONS.indexOf(currentSection);
-  const progress = ((sectionIndex + 1) / SECTIONS.length) * 100;
+  // A day can be "same" or "different", never both.
+  const toggleDietDay = (field: DietDayField, day: string) => {
+    setForm((prev) => {
+      const other: DietDayField = field === 'diet_same_days' ? 'diet_different_days' : 'diet_same_days';
+      const current = prev[field] ?? [];
+      if (current.includes(day)) {
+        return { ...prev, [field]: current.filter((d) => d !== day) };
+      }
+      const next = [...current, day];
+      return {
+        ...prev,
+        [field]: WEEKDAY_ORDER.filter((d) => next.includes(d)),
+        [other]: (prev[other] ?? []).filter((d) => d !== day),
+      };
+    });
+    setError('');
+  };
 
   const planChoiceRequired = offersSundayPlanChoice(planSlug);
   const photosOptional = areProgressPhotosOptional(profile?.gender);
+  const questionOptions = { requirePlanChoice: planChoiceRequired, gender: profile?.gender };
+
+  const questions = activeCheckinQuestions(form, questionOptions);
+  const currentQuestion = questionById(questions, questionId) ?? questions[0];
+  const currentId = currentQuestion?.id ?? '';
+  const questionIndex = questionIndexForId(questions, currentId);
+  const isLastQuestion = questionIndex >= questions.length - 1;
+  const progress = questions.length > 0 ? ((questionIndex + 1) / questions.length) * 100 : 0;
+
+  const questionError = (id: string) =>
+    validateCheckinQuestion(id, form, photos, { ...questionOptions, photosOptional });
+
+  const showError = (message: string) => {
+    setError(message);
+    requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  };
+
+  const moveTo = (id: string) => {
+    setQuestionId(id);
+    setError('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const goNext = () => {
-    const sectionError = validateWeeklyCheckinSection(currentSection, form, photos, {
-      gender: profile?.gender,
-      requirePlanChoice: planChoiceRequired,
-    });
-    if (sectionError) {
-      setError(sectionError);
+    if (!currentQuestion) return;
+    const currentError = questionError(currentId);
+    if (currentError) {
+      showError(currentError);
       return;
     }
-    const idx = SECTIONS.indexOf(currentSection);
-    if (idx < SECTIONS.length - 1) {
-      setSlideDirection('forward');
-      setCurrentSection(SECTIONS[idx + 1]);
-    }
+    const next = questions[questionIndex + 1];
+    if (next) moveTo(next.id);
   };
 
   const goPrev = () => {
-    const idx = SECTIONS.indexOf(currentSection);
-    if (idx > 0) {
-      setSlideDirection('back');
-      setCurrentSection(SECTIONS[idx - 1]);
-    }
+    const prev = questions[questionIndex - 1];
+    if (questionIndex > 0 && prev) moveTo(prev.id);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const validationError = validateWeeklyCheckinForm(form, photos, {
-      gender: profile?.gender,
-      requirePlanChoice: planChoiceRequired,
-    });
+    if (!isLastQuestion) {
+      goNext();
+      return;
+    }
+
+    const firstInvalid = questions.find((question) => questionError(question.id));
+    if (firstInvalid) {
+      const message = questionError(firstInvalid.id) ?? '';
+      if (firstInvalid.id !== currentId) setQuestionId(firstInvalid.id);
+      showError(message);
+      return;
+    }
+
+    const validationError = validateWeeklyCheckinForm(form, photos, questionOptions);
     if (validationError) {
-      setError(validationError);
-      // The form is long and the banner sits near the top. Bring it into view so the
-      // client sees why submit did nothing.
-      requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      showError(validationError);
       return;
     }
 
@@ -265,6 +315,7 @@ export default function CheckinPage() {
         extraUrls.push(await uploadCheckinPhoto(supabase, user.id, extraPhotos[i]!, `extra_${i}`))
       }
 
+      const mixedDays = form.diet_day_pattern === 'mixed'
       const submitBody = JSON.stringify({
         checkinType: 'weekly',
         weight: Number(form.weight),
@@ -289,7 +340,11 @@ export default function CheckinPage() {
         pain_injuries: form.pain_injuries.trim(),
         cardio_completed: form.cardio_completed.trim(),
         cardio_time: form.cardio_time,
-        additional_notes: form.additional_notes.trim(),
+        additional_notes: mergeWeeklyCheckinNotes(form),
+        diet_plan_preference: form.diet_plan_preference,
+        diet_day_pattern: form.diet_day_pattern,
+        diet_same_days: mixedDays ? form.diet_same_days : [],
+        diet_different_days: mixedDays ? form.diet_different_days : [],
         workout_split_preference: form.workout_split_preference || 'keep',
         workout_difficulty: form.workout_difficulty || 'keep',
         workout_intensity: form.workout_intensity || 'decide',
@@ -365,6 +420,312 @@ export default function CheckinPage() {
     }
   };
 
+  const renderSlider = (
+    label: string,
+    name: keyof WeeklyCheckinFormData,
+    fallback: string,
+    range?: { min: number; max: number }
+  ) => (
+    <Slider
+      label={label}
+      name={name}
+      value={(form[name] as string) || fallback}
+      onChange={handleChange}
+      {...(range ?? {})}
+    />
+  );
+
+  const renderDietDays = (field: DietDayField) => {
+    const otherField: DietDayField = field === 'diet_same_days' ? 'diet_different_days' : 'diet_same_days';
+    const otherLabel = field === 'diet_same_days' ? 'different' : 'same';
+    const selectedDays = form[field] ?? [];
+    const otherDays = form[otherField] ?? [];
+    return (
+      <div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {WEEKDAY_OPTIONS.map((option) => {
+            const selected = selectedDays.includes(option.value);
+            const takenByOther = otherDays.includes(option.value);
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => toggleDietDay(field, option.value)}
+                style={{
+                  minWidth: 64,
+                  padding: '10px 14px',
+                  borderRadius: 999,
+                  border: selected ? `2px solid ${colors.accent}` : `1px solid ${colors.borderSubtle}`,
+                  background: selected ? colors.accentMuted : colors.bgElevated,
+                  color: takenByOther && !selected ? colors.textMuted : colors.textPrimary,
+                  fontSize: 14,
+                  fontWeight: selected ? 700 : 500,
+                  cursor: 'pointer',
+                }}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+        <p style={{ margin: `${spacing[3]}px 0 0`, fontSize: 13, color: colors.textMuted }}>
+          {otherDays.length > 0
+            ? `Days already marked ${otherLabel} are greyed out. Picking one here moves it.`
+            : 'Tap a day to select it, tap again to clear it.'}
+        </p>
+      </div>
+    );
+  };
+
+  const renderQuestionFields = (id: string) => {
+    switch (id) {
+      case 'wants_plan_update':
+        return (
+          <ChoiceGroup
+            hint="Choose a new diet and workout, or keep the plan you have."
+            options={[
+              { value: 'yes', label: 'Yes, send me a new plan' },
+              { value: 'no', label: 'No, keep this plan' },
+            ]}
+            value={form.wants_plan_update}
+            onChange={(value) =>
+              updateForm({ wants_plan_update: value as WeeklyCheckinFormData['wants_plan_update'] })
+            }
+          />
+        );
+      case 'weight':
+        return (
+          <NumberScroller
+            label="Weight"
+            preset="weight"
+            value={form.weight}
+            onChange={(weight) => updateForm({ weight })}
+            required
+          />
+        );
+      case 'chest':
+        return (
+          <MeasurementScroller
+            label="Chest"
+            kind="chest"
+            value={form.chest}
+            onChange={(chest) => updateForm({ chest })}
+            hint="Scroll the wheel to your soft-tape reading."
+            required
+          />
+        );
+      case 'thigh':
+        return (
+          <MeasurementScroller
+            label="Thigh"
+            kind="thigh"
+            value={form.thigh}
+            onChange={(thigh) => updateForm({ thigh })}
+            hint="Scroll the wheel to your soft-tape reading."
+            required
+          />
+        );
+      case 'navel':
+        return (
+          <MeasurementScroller
+            label="Belly at navel"
+            kind="navel"
+            value={form.navel}
+            onChange={(navel) => updateForm({ navel })}
+            hint="Circumference at navel height."
+            required
+          />
+        );
+      case 'diet_adherence':
+        return renderSlider('Diet adherence', 'diet_adherence', '5');
+      case 'workout_adherence':
+        return renderSlider('Workout adherence', 'workout_adherence', '5');
+      case 'days_followed_diet':
+        return renderSlider('Diet days followed', 'days_followed_diet', '4', { min: 0, max: 7 });
+      case 'days_followed_workout':
+        return renderSlider('Training days completed', 'days_followed_workout', '4', { min: 0, max: 7 });
+      case 'days_followed_sleep':
+        return renderSlider('Sleep days on target', 'days_followed_sleep', '4', { min: 0, max: 7 });
+      case 'days_followed_water':
+        return renderSlider('Water days on target', 'days_followed_water', '4', { min: 0, max: 7 });
+      case 'days_followed_steps':
+        return renderSlider('Steps days on target', 'days_followed_steps', '4', { min: 0, max: 7 });
+      case 'energy_level':
+        return renderSlider('Energy', 'energy_level', '5');
+      case 'sleep_quality':
+        return renderSlider('Sleep', 'sleep_quality', '5');
+      case 'stress_level':
+        return renderSlider('Stress', 'stress_level', '5');
+      case 'hunger_level':
+        return renderSlider('Hunger', 'hunger_level', '5');
+      case 'motivation_level':
+        return renderSlider('Motivation', 'motivation_level', '5');
+      case 'digestion':
+        return (
+          <Input
+            name="digestion"
+            aria-label="Digestion"
+            value={form.digestion}
+            onChange={handleChange}
+            placeholder='How has digestion been? Write "none" if it is fine.'
+            required
+          />
+        );
+      case 'pain_injuries':
+        return (
+          <TextArea
+            name="pain_injuries"
+            aria-label="Pain or injuries"
+            value={form.pain_injuries}
+            onChange={handleChange}
+            rows={2}
+            placeholder='Any pain or injuries this week? Write "none" if you have none.'
+            required
+          />
+        );
+      case 'cardio_completed':
+        return (
+          <Input
+            name="cardio_completed"
+            aria-label="Cardio completed"
+            value={form.cardio_completed}
+            onChange={handleChange}
+            placeholder='e.g. 3 sessions, 45 min total. Write "none" if you did none.'
+            required
+          />
+        );
+      case 'cardio_time':
+        return (
+          <ChoiceGroup
+            hint="Extra cardio is on top of your strength training and daily steps. Your plan updates from this answer."
+            options={CARDIO_TIME_OPTIONS}
+            value={form.cardio_time}
+            onChange={(cardio_time) =>
+              updateForm({ cardio_time: cardio_time as WeeklyCheckinFormData['cardio_time'] })
+            }
+          />
+        );
+      case 'diet_plan_preference':
+        return (
+          <ChoiceGroup
+            options={DIET_PLAN_PREFERENCE_OPTIONS}
+            value={form.diet_plan_preference}
+            onChange={(value) =>
+              updateForm({ diet_plan_preference: value as WeeklyCheckinFormData['diet_plan_preference'] })
+            }
+          />
+        );
+      case 'diet_day_pattern':
+        return (
+          <ChoiceGroup
+            options={DIET_DAY_PATTERN_OPTIONS}
+            value={form.diet_day_pattern}
+            onChange={(value) =>
+              updateForm({ diet_day_pattern: value as WeeklyCheckinFormData['diet_day_pattern'] })
+            }
+          />
+        );
+      case 'diet_same_days':
+        return renderDietDays('diet_same_days');
+      case 'diet_different_days':
+        return renderDietDays('diet_different_days');
+      case 'additional_notes':
+        return (
+          <TextArea
+            name="additional_notes"
+            aria-label="Additional notes"
+            value={form.additional_notes}
+            onChange={handleChange}
+            rows={3}
+            placeholder='Wins, struggles, questions. Write "none" if you have nothing else.'
+            required
+          />
+        );
+      case 'workout_intensity':
+        return (
+          <ChoiceGroup
+            hint="This is the weight and how close you go to your limit. Leave it for us is a valid answer."
+            options={WORKOUT_INTENSITY_OPTIONS}
+            value={form.workout_intensity}
+            onChange={(workout_intensity) => updateForm({ workout_intensity })}
+          />
+        );
+      case 'workout_volume':
+        return (
+          <ChoiceGroup
+            hint="This is the number of sets, not how heavy they feel. Leave it for us is a valid answer."
+            options={WORKOUT_VOLUME_OPTIONS}
+            value={form.workout_volume}
+            onChange={(workout_volume) => updateForm({ workout_volume })}
+          />
+        );
+      case 'workout_split_preference':
+        return (
+          <ChoiceGroup
+            hint="Keep your current structure by default. Only change if you want a different split."
+            options={CHECKIN_SPLIT_PREFERENCE_OPTIONS}
+            value={form.workout_split_preference}
+            onChange={(workout_split_preference) => updateForm({ workout_split_preference })}
+          />
+        );
+      case 'progress_rating':
+        return renderSlider('Overall progress', 'progress_rating', '5');
+      case 'progress_notes':
+        return (
+          <>
+            <TextArea
+              name="progress_notes"
+              aria-label="What changed since last week"
+              value={form.progress_notes}
+              onChange={handleChange}
+              rows={4}
+              placeholder="Shape, strength, clothes fit, energy, anything you notice in the mirror..."
+              required
+            />
+            {previousPhotos && (
+              <PhotoCompareStrip
+                previous={previousPhotos}
+                current={{ label: 'This week', front: null, side: null, back: null }}
+                currentPreviewUrls={photoPreviews}
+              />
+            )}
+          </>
+        );
+      case 'photos':
+        return (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: spacing[3] }}>
+              {(['front', 'side', 'back'] as PhotoKey[]).map((key) => (
+                <PhotoSourceControl
+                  key={key}
+                  label={key.charAt(0).toUpperCase() + key.slice(1)}
+                  required={!photosOptional}
+                  onFiles={handlePhoto(key)}
+                  selectedText={photos[key]?.name}
+                />
+              ))}
+            </div>
+            <div style={{ marginTop: spacing[4] }}>
+              <PhotoSourceControl
+                label="Optional extra photos"
+                multiple
+                onFiles={handleExtraPhotos}
+                selectedText={extraPhotos.length > 0 ? `${extraPhotos.length} extra photo(s) selected` : undefined}
+              />
+            </div>
+            <PhotoCompareStrip
+              previous={previousPhotos}
+              current={{ label: 'This week', front: null, side: null, back: null }}
+              currentPreviewUrls={photoPreviews}
+            />
+          </>
+        );
+      default:
+        return null;
+    }
+  };
+
   const devMode = shouldBypassCheckinScheduleClient();
 
   if (loading) return <ClientShell title="Check-In" loading hideBottomNav />;
@@ -390,6 +751,13 @@ export default function CheckinPage() {
     );
   }
 
+  const shellHint =
+    currentId === 'photos'
+      ? photosOptional
+        ? 'Photos are optional for female clients — you can submit without them. Uploading front, side, and back still helps your coach track progress.'
+        : 'Front, side, and back photos are required — compare with last week below.'
+      : currentQuestion?.hint;
+
   return (
     <ClientShell title="Check-In" hideBottomNav>
       {devMode && <DevelopmentModeBadge />}
@@ -406,10 +774,8 @@ export default function CheckinPage() {
       <div style={{ marginBottom: spacing[5] }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
           <span style={{ fontSize: 13, color: colors.textMuted, fontWeight: 500 }}>
-            Step {sectionIndex + 1} of {SECTIONS.length}
-          </span>
-          <span style={{ fontSize: 13, color: colors.accent, fontWeight: 600, textTransform: 'capitalize' }}>
-            {currentSection}
+            Question {questionIndex + 1} of {questions.length}
+            {currentQuestion ? ` · ${currentQuestion.section}` : ''}
           </span>
         </div>
         <div style={{ height: 4, backgroundColor: colors.bgElevated, borderRadius: 999, overflow: 'hidden' }}>
@@ -435,235 +801,17 @@ export default function CheckinPage() {
       )}
 
       <form onSubmit={handleSubmit}>
-        <SlideTransition sectionKey={currentSection} direction={slideDirection}>
-        {currentSection === 'measurements' && (
+        {currentQuestion && (
           <Card variant="elevated">
-            <h2 style={sectionTitle}>Measurements</h2>
-            {planChoiceRequired && (
-              <div style={{ marginBottom: spacing[4] }}>
-                <p style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 700, color: colors.textPrimary }}>
-                  Do you want a new plan this week? *
-                </p>
-                <p style={{ margin: '0 0 10px', fontSize: 13, color: colors.textMuted }}>
-                  Your 84-day plan can change every Sunday. Choose a new diet and workout, or keep the plan you have.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {(
-                    [
-                      { value: 'yes' as const, label: 'Yes, send me a new plan' },
-                      { value: 'no' as const, label: 'No, keep this plan' },
-                    ]
-                  ).map((option) => {
-                    const selected = form.wants_plan_update === option.value
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => {
-                          setForm((prev) => ({ ...prev, wants_plan_update: option.value }))
-                          setError('')
-                        }}
-                        style={{
-                          textAlign: 'left',
-                          padding: '12px 14px',
-                          borderRadius: 12,
-                          border: selected ? `2px solid ${colors.accent}` : `1px solid ${colors.borderSubtle}`,
-                          background: selected ? colors.accentMuted : colors.bgElevated,
-                          color: colors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: selected ? 700 : 500,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {option.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-            <NumberScroller
-              label="Weight"
-              preset="weight"
-              value={form.weight}
-              onChange={(weight) => setForm((prev) => ({ ...prev, weight }))}
-              required
-            />
-            <div style={{ display: 'grid', gap: 16, marginTop: 8 }}>
-              <MeasurementScroller
-                label="Chest"
-                kind="chest"
-                value={form.chest}
-                onChange={(chest) => setForm((prev) => ({ ...prev, chest }))}
-                required
-              />
-              <MeasurementScroller
-                label="Thigh"
-                kind="thigh"
-                value={form.thigh}
-                onChange={(thigh) => setForm((prev) => ({ ...prev, thigh }))}
-                required
-              />
-              <MeasurementScroller
-                label="Belly at navel"
-                kind="navel"
-                value={form.navel}
-                onChange={(navel) => setForm((prev) => ({ ...prev, navel }))}
-                required
-              />
-            </div>
-            <p style={{ margin: '8px 0 0', fontSize: 13, color: colors.textMuted }}>
-              Scroll each wheel to your soft-tape reading — belly is the circumference at navel height.
-            </p>
+            <OneQuestionShell
+              questionKey={currentQuestion.id}
+              title={currentQuestion.title}
+              hint={shellHint}
+            >
+              {renderQuestionFields(currentQuestion.id)}
+            </OneQuestionShell>
           </Card>
         )}
-
-        {currentSection === 'scores' && (
-          <Card variant="elevated">
-            <h2 style={sectionTitle}>How did this week go?</h2>
-            <Slider label="Diet adherence" name="diet_adherence" value={form.diet_adherence || '5'} onChange={handleChange} />
-            <Slider label="Workout adherence" name="workout_adherence" value={form.workout_adherence || '5'} onChange={handleChange} />
-            <h3 style={{ margin: '8px 0 4px', fontSize: 15, fontWeight: 700 }}>Days you stuck to the plan (out of 7)</h3>
-            <p style={{ margin: '0 0 8px', fontSize: 13, color: colors.textMuted }}>
-              Count full days you followed each habit this week. Your next plan tips are based on this.
-            </p>
-            <Slider label="Diet days followed" name="days_followed_diet" value={form.days_followed_diet || '4'} onChange={handleChange} min={0} max={7} />
-            <Slider label="Training days completed" name="days_followed_workout" value={form.days_followed_workout || '4'} onChange={handleChange} min={0} max={7} />
-            <Slider label="Sleep days on target" name="days_followed_sleep" value={form.days_followed_sleep || '4'} onChange={handleChange} min={0} max={7} />
-            <Slider label="Water days on target" name="days_followed_water" value={form.days_followed_water || '4'} onChange={handleChange} min={0} max={7} />
-            <Slider label="Steps days on target" name="days_followed_steps" value={form.days_followed_steps || '4'} onChange={handleChange} min={0} max={7} />
-            <Slider label="Energy" name="energy_level" value={form.energy_level || '5'} onChange={handleChange} />
-            <Slider label="Sleep" name="sleep_quality" value={form.sleep_quality || '5'} onChange={handleChange} />
-            <Slider label="Stress" name="stress_level" value={form.stress_level || '5'} onChange={handleChange} />
-            <Slider label="Hunger" name="hunger_level" value={form.hunger_level || '5'} onChange={handleChange} />
-            <Slider label="Motivation" name="motivation_level" value={form.motivation_level || '5'} onChange={handleChange} />
-            <Input label="Digestion *" name="digestion" value={form.digestion} onChange={handleChange} placeholder='How has digestion been? Write "none" if it is fine.' required />
-            <TextArea label="Pain / injuries *" name="pain_injuries" value={form.pain_injuries} onChange={handleChange} rows={2} placeholder='Any pain or injuries this week? Write "none" if you have none.' required />
-            <Input label="Cardio completed *" name="cardio_completed" value={form.cardio_completed} onChange={handleChange} placeholder='e.g. 3 sessions, 45 min total. Write "none" if you did none.' required />
-            <ChoiceGroup
-              title="How much time can you give to extra cardio? *"
-              hint="Extra cardio is on top of your strength training and daily steps. Your plan updates from this answer."
-              options={CARDIO_TIME_OPTIONS}
-              value={form.cardio_time}
-              onChange={(cardio_time) =>
-                setForm((prev) => ({
-                  ...prev,
-                  cardio_time: cardio_time as WeeklyCheckinFormData['cardio_time'],
-                }))
-              }
-            />
-            <TextArea label="Additional notes *" name="additional_notes" value={form.additional_notes} onChange={handleChange} rows={3} placeholder='Wins, struggles, questions. Write "none" if you have nothing else.' required />
-            <ChoiceGroup
-              title="How hard should each set feel? *"
-              hint="Required. This is the weight and how close you go to your limit. Leave it for us is a valid answer."
-              options={WORKOUT_INTENSITY_OPTIONS}
-              value={form.workout_intensity}
-              onChange={(workout_intensity) => setForm((prev) => ({ ...prev, workout_intensity }))}
-            />
-            <ChoiceGroup
-              title="How much work do you want? *"
-              hint="Required. This is the number of sets, not how heavy they feel. Leave it for us is a valid answer."
-              options={WORKOUT_VOLUME_OPTIONS}
-              value={form.workout_volume}
-              onChange={(workout_volume) => setForm((prev) => ({ ...prev, workout_volume }))}
-            />
-            <div style={{ marginTop: spacing[4] }}>
-              <p style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 700, color: colors.textPrimary }}>
-                Next week&apos;s workout split *
-              </p>
-              <p style={{ margin: '0 0 10px', fontSize: 13, color: colors.textMuted }}>
-                Keep your current structure by default. Only change if you want a different split.
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {CHECKIN_SPLIT_PREFERENCE_OPTIONS.map((option) => {
-                  const selected = form.workout_split_preference === option.value
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setForm((prev) => ({ ...prev, workout_split_preference: option.value }))}
-                      style={{
-                        textAlign: 'left',
-                        padding: '12px 14px',
-                        borderRadius: 12,
-                        border: selected ? `2px solid ${colors.accent}` : `1px solid ${colors.borderSubtle}`,
-                        background: selected ? colors.accentMuted : colors.bgElevated,
-                        color: colors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: selected ? 700 : 500,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {option.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          </Card>
-        )}
-
-        {currentSection === 'progress' && (
-          <Card variant="elevated">
-            <h2 style={sectionTitle}>Progress vs last week</h2>
-            <Slider label="Overall progress" name="progress_rating" value={form.progress_rating || '5'} onChange={handleChange} />
-            <TextArea
-              label="What changed since last week? *"
-              name="progress_notes"
-              value={form.progress_notes}
-              onChange={handleChange}
-              rows={4}
-              placeholder="Shape, strength, clothes fit, energy, anything you notice in the mirror..."
-              required
-            />
-            <PhotoCompareStrip
-              previous={previousPhotos}
-              current={{ label: 'This week', front: null, side: null, back: null }}
-              currentPreviewUrls={photoPreviews}
-            />
-            <p style={{ margin: `${spacing[3]}px 0 0`, fontSize: 13, color: colors.textMuted }}>
-              {photosOptional
-                ? 'You can add photos in the next step to finish the side-by-side compare — or skip them.'
-                : 'Add this week’s photos in the next step to finish the side-by-side compare.'}
-            </p>
-          </Card>
-        )}
-
-        {currentSection === 'photos' && (
-          <Card variant="elevated">
-            <h2 style={sectionTitle}>Progress Photos</h2>
-            <p style={{ margin: '0 0 16px', fontSize: 14, color: colors.textMuted }}>
-              {photosOptional
-                ? 'Photos are optional for female clients — you can submit without them. Uploading front, side, and back still helps your coach track progress.'
-                : 'Front, side, and back photos are required — compare with last week below.'}
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: spacing[3] }}>
-              {(['front', 'side', 'back'] as PhotoKey[]).map((key) => (
-                <PhotoSourceControl
-                  key={key}
-                  label={key.charAt(0).toUpperCase() + key.slice(1)}
-                  required={!photosOptional}
-                  onFiles={handlePhoto(key)}
-                  selectedText={photos[key]?.name}
-                />
-              ))}
-            </div>
-            <div style={{ marginTop: spacing[4] }}>
-              <PhotoSourceControl
-                label="Optional extra photos"
-                multiple
-                onFiles={handleExtraPhotos}
-                selectedText={extraPhotos.length > 0 ? `${extraPhotos.length} extra photo(s) selected` : undefined}
-              />
-            </div>
-            <PhotoCompareStrip
-              previous={previousPhotos}
-              current={{ label: 'This week', front: null, side: null, back: null }}
-              currentPreviewUrls={photoPreviews}
-            />
-          </Card>
-        )}
-        </SlideTransition>
 
         {/* Sticky action bar */}
         <div style={{
@@ -680,10 +828,10 @@ export default function CheckinPage() {
           display: 'flex',
           gap: spacing[2],
         }}>
-          {sectionIndex > 0 && (
+          {questionIndex > 0 && (
             <Button type="button" variant="secondary" onClick={goPrev} style={{ flex: 1 }}>Back</Button>
           )}
-          {sectionIndex < SECTIONS.length - 1 ? (
+          {!isLastQuestion ? (
             <Button type="button" onClick={goNext} style={{ flex: 2 }}>
               Continue <ChevronRight size={18} />
             </Button>
@@ -706,16 +854,16 @@ function ChoiceGroup({
   value,
   onChange,
 }: {
-  title: string
-  hint: string
+  title?: string
+  hint?: string
   options: readonly { value: string; label: string }[]
   value: string
   onChange: (value: string) => void
 }) {
   return (
-    <div style={{ marginTop: spacing[4] }}>
-      <p style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 700, color: colors.textPrimary }}>{title}</p>
-      <p style={{ margin: '0 0 10px', fontSize: 13, color: colors.textMuted }}>{hint}</p>
+    <div>
+      {title && <p style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 700, color: colors.textPrimary }}>{title}</p>}
+      {hint && <p style={{ margin: '0 0 10px', fontSize: 13, color: colors.textMuted }}>{hint}</p>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {options.map((option) => {
           const selected = value === option.value
@@ -723,6 +871,7 @@ function ChoiceGroup({
             <button
               key={option.value}
               type="button"
+              aria-pressed={selected}
               onClick={() => onChange(option.value)}
               style={{
                 textAlign: 'left',
@@ -744,10 +893,3 @@ function ChoiceGroup({
     </div>
   )
 }
-
-const sectionTitle: React.CSSProperties = {
-  margin: '0 0 16px',
-  fontSize: 18,
-  fontWeight: 700,
-  color: colors.textPrimary,
-};

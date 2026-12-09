@@ -738,6 +738,14 @@ export type WeeklyCheckinFormData = {
   workout_volume: string
   /** 84-day Sunday check-in: yes asks for a new plan, no keeps the current one. */
   wants_plan_update: '' | 'yes' | 'no'
+  /** keep | change — keep current diet vs change the plan. */
+  diet_plan_preference: '' | 'keep' | 'change'
+  /** same_every_day | mixed | different_every_day */
+  diet_day_pattern: '' | 'same_every_day' | 'mixed' | 'different_every_day'
+  /** Weekdays that should stay the same when pattern is mixed. */
+  diet_same_days: string[]
+  /** Weekdays that should vary when pattern is mixed. */
+  diet_different_days: string[]
 }
 
 export type CoachCheckinResponse = {
