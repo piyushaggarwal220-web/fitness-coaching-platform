@@ -30,8 +30,8 @@ export const FRESH_PLAN_OUTPUT_RULES = [
   'Rewrite the COMPLETE section from scratch. The current plan is background context only (foods, exercises, schedule they already use) — do NOT patch the old text in place.',
   'The output must read like a brand-new plan the client is receiving for the first time.',
   'NEVER mention: edits, updates, changes, revisions, increases, decreases, raised, lowered, swapped, adjusted, bumped, "I updated", "I increased", "I raised", "as you asked", "as requested", "per your request", "what changed", "from last week", "keeping the same as before", "instead of the old plan".',
-  'Do NOT write a meta opener explaining what you changed. Start directly with plan content: diet → optional brief goal-led intro with NO change language, then Day 1 (Monday) through Day 7; workout → Day 1 (Monday) training structure.',
-  'Goal-focused encouragement is fine only when it contains zero reference to updating/changing the plan.',
+  'Do NOT write a meta opener explaining what you changed. Start directly with plan content: diet → Calories header then Day 1 (Monday) through Day 7; workout → Day 1 (Monday) training structure.',
+  'No pep talk, roadmap, "do this / do that" advice, how-to cues after exercises, or well-wishing close.',
 ].join('\n')
 
 /** Coach diet edit: modify the existing plan — do not redesign unrelated meals. */

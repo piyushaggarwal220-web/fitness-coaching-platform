@@ -6,6 +6,15 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { IntakeHelpChat } from '@/components/onboarding/IntakeHelpChat'
 import { OnboardingReview } from '@/components/onboarding/OnboardingReview'
+import { OneQuestionShell } from '@/components/onboarding/OneQuestionShell'
+import {
+  activeIntakeQuestions,
+  firstQuestionForStep,
+  questionById,
+  questionIndexForId,
+  validateIntakeQuestion,
+  type IntakeQuestion,
+} from '@/lib/onboarding/question-flow'
 import { ChipGroup, Field, MultiChipGroup, RadioCards } from '@/components/onboarding/inputs'
 import { PlanGoalSelector } from '@/components/onboarding/PlanGoalSelector'
 import { CoachPersonalitySelector } from '@/components/onboarding/CoachPersonalitySelector'
@@ -25,8 +34,6 @@ import {
   DIET_VARIETY_OPTIONS,
   emptySavedPhotoUrls,
   EAT_OUT_DAY_OPTIONS,
-  MEAL_CONTROL_OPTIONS,
-  mealsAreFixed,
   EQUIPMENT_OPTIONS,
   FAMILY_DINNER_OPTIONS,
   GYM_STATION_OPTIONS,
@@ -38,8 +45,6 @@ import {
   GENDER_OPTIONS,
   getOnboardingWizardSteps,
   getResumeStep,
-  getSectionForStep,
-  getWizardIndexForStep,
   GOAL_DEADLINE_OPTIONS,
   HAIR_LOSS_OPTIONS,
   INITIAL_ONBOARDING_FORM,
@@ -47,10 +52,16 @@ import {
   loadOnboardingWizardDraft,
   markOnboardingJustCompleted,
   MEAL_TIMING_OPTIONS,
+  MEDICAL_CONDITION_OPTIONS,
   mergeSavedPhotoUrls,
   MOVEMENT_COMFORT_OPTIONS,
   NIGHT_SHIFT_OPTIONS,
+  formatMedicalConditionNotes,
+  parseMedicalConditionNotes,
+  toggleMedicalConditionSelection,
   OCCUPATION_OPTIONS,
+  YES_NO_OPTIONS,
+  YES_NO_SOMETIMES_OPTIONS,
   ONBOARDING_SECTIONS,
   PAIN_OPTIONS,
   PROTEIN_DAYS_OPTIONS,
@@ -123,6 +134,45 @@ function defaultMealsForTiming(form: OnboardingFormData): MealTimingKey[] {
   return meals
 }
 
+/**
+ * Questions that validateOnboardingStep only requires for new clients
+ * (requireWorkSchoolSchedule / requireFluxCapacity / requirePlateDetail etc.).
+ */
+const NEW_CLIENT_ONLY_QUESTIONS = new Set([
+  'schedule',
+  'night_shift',
+  'flux',
+  'movement',
+  'recent_program',
+  'diet_variety',
+  'staple',
+  'who_cooks',
+  'eat_out',
+  'eat_out_days',
+  'morning_drink',
+  'family_dinner',
+])
+
+function intakeQuestionsFor(
+  form: OnboardingFormData,
+  requireBodyMeasurements: boolean
+): IntakeQuestion[] {
+  const questions = activeIntakeQuestions(form)
+  return requireBodyMeasurements
+    ? questions
+    : questions.filter((question) => question.id !== 'measurements')
+}
+
+function resolveQuestionIdForStep(
+  questions: IntakeQuestion[],
+  step: number,
+  preferredId?: string | null
+): string {
+  const preferred = preferredId ? questionById(questions, preferredId) : undefined
+  if (preferred && preferred.step === step) return preferred.id
+  return firstQuestionForStep(questions, step).id
+}
+
 const PHOTO_STEP_WAIT_MS = 25_000
 
 function waitForPhotoUpload<T>(work: Promise<T>, optional: boolean): Promise<T> {
@@ -152,6 +202,7 @@ function waitForPhotoUpload<T>(work: Promise<T>, optional: boolean): Promise<T> 
 export default function OnboardingPage() {
   const router = useRouter()
   const [step, setStep] = useState(0)
+  const [questionId, setQuestionId] = useState<string>('name')
   const [form, setForm] = useState<OnboardingFormData>(INITIAL_ONBOARDING_FORM)
   const [photos, setPhotos] = useState<Record<PhotoKey, File | null>>({
     front: null,
@@ -189,13 +240,14 @@ export default function OnboardingPage() {
     userId,
     userEmail,
     step,
+    questionId,
     form,
     photoUrls,
     mealsForTiming,
   })
   useEffect(() => {
-    stateRef.current = { userId, userEmail, step, form, photoUrls, mealsForTiming }
-  }, [userId, userEmail, step, form, photoUrls, mealsForTiming])
+    stateRef.current = { userId, userEmail, step, questionId, form, photoUrls, mealsForTiming }
+  }, [userId, userEmail, step, questionId, form, photoUrls, mealsForTiming])
 
   useEffect(() => {
     if (initStarted.current) return
@@ -219,7 +271,16 @@ export default function OnboardingPage() {
         setUserId(result.user.id)
         setUserEmail(result.user.email ?? null)
         const draft = loadOnboardingWizardDraft(result.user.id)
-        if (draft != null) setStep(draft.step)
+        if (draft != null) {
+          setStep(draft.step)
+          setQuestionId(
+            resolveQuestionIdForStep(
+              activeIntakeQuestions(INITIAL_ONBOARDING_FORM),
+              draft.step,
+              draft.questionId
+            )
+          )
+        }
         if (draft?.photoUrls) setPhotoUrls(mergeSavedPhotoUrls(emptySavedPhotoUrls(), draft.photoUrls))
         setError('Could not load your profile. Please refresh the page.')
         setLoading(false)
@@ -273,7 +334,13 @@ export default function OnboardingPage() {
           const draftIdx = wizardSteps.indexOf(draft.step)
           restoredStep = draftIdx <= resumeIdx || resumeIdx < 0 ? draft.step : resumeStep
         }
+        const restoredQuestionId = resolveQuestionIdForStep(
+          intakeQuestionsFor(resumed, needsMeasurements),
+          restoredStep,
+          draft?.questionId
+        )
         setStep(restoredStep)
+        setQuestionId(restoredQuestionId)
         const profilePhotos = {
           front: result.profile.progress_photo_front ?? null,
           side: result.profile.progress_photo_side ?? null,
@@ -281,7 +348,7 @@ export default function OnboardingPage() {
         }
         const restoredPhotos = mergeSavedPhotoUrls(profilePhotos, draft?.photoUrls)
         setPhotoUrls(restoredPhotos)
-        saveOnboardingWizardDraft(result.user.id, restoredStep, restoredPhotos)
+        saveOnboardingWizardDraft(result.user.id, restoredStep, restoredPhotos, restoredQuestionId)
         const preConfirmed: string[] = []
         if (resumed.age) preConfirmed.push('age')
         if (resumed.height) preConfirmed.push('height')
@@ -318,15 +385,15 @@ export default function OnboardingPage() {
 
   useEffect(() => {
     if (!userId) return
-    saveOnboardingWizardDraft(userId, step, stateRef.current.photoUrls)
-  }, [userId, step])
+    saveOnboardingWizardDraft(userId, step, stateRef.current.photoUrls, questionId)
+  }, [userId, step, questionId])
 
   // Checkpoint wizard position before the OS camera kills this page.
   useEffect(() => {
     const flushDraft = () => {
       const current = stateRef.current
       if (!current.userId) return
-      saveOnboardingWizardDraft(current.userId, current.step, current.photoUrls)
+      saveOnboardingWizardDraft(current.userId, current.step, current.photoUrls, current.questionId)
     }
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flushDraft()
@@ -365,7 +432,7 @@ export default function OnboardingPage() {
   }, [])
 
   const persistProgress = useCallback(
-    async (nextStep: number, complete = false) => {
+    async (nextStep: number, complete = false, nextQuestionId?: string) => {
       if (!userId) return
       setSaving(true)
       try {
@@ -402,7 +469,12 @@ export default function OnboardingPage() {
 
         setPhotoUrls(urls)
         stateRef.current = { ...stateRef.current, photoUrls: urls }
-        saveOnboardingWizardDraft(userId, nextStep, urls)
+        saveOnboardingWizardDraft(
+          userId,
+          nextStep,
+          urls,
+          nextQuestionId ?? stateRef.current.questionId
+        )
         if (photos.front || photos.side || photos.back) {
           setPhotos({ front: null, side: null, back: null })
         }
@@ -417,7 +489,7 @@ export default function OnboardingPage() {
   const checkpointBeforeCamera = useCallback(async () => {
     const current = stateRef.current
     if (!current.userId) return
-    saveOnboardingWizardDraft(current.userId, current.step, current.photoUrls)
+    saveOnboardingWizardDraft(current.userId, current.step, current.photoUrls, current.questionId)
     await refreshAuthSessionIfExpiring(supabase).catch(() => undefined)
     try {
       await saveOnboardingProgress(supabase, current.userId, current.form, {
@@ -452,7 +524,7 @@ export default function OnboardingPage() {
       setPhotoSlotErrors((prev) => ({ ...prev, [key]: null }))
       setError('')
       setUploadingPhotos((prev) => ({ ...prev, [key]: true }))
-      saveOnboardingWizardDraft(current.userId, current.step, current.photoUrls)
+      saveOnboardingWizardDraft(current.userId, current.step, current.photoUrls, current.questionId)
 
       void (async () => {
         try {
@@ -471,7 +543,8 @@ export default function OnboardingPage() {
           saveOnboardingWizardDraft(
             stateRef.current.userId ?? current.userId!,
             stateRef.current.step,
-            nextUrls
+            nextUrls,
+            stateRef.current.questionId
           )
           // Keep profile paths in sync immediately so later steps / resume never miss photos.
           const latest = stateRef.current
@@ -579,7 +652,7 @@ export default function OnboardingPage() {
       active.blur()
     }
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
-  }, [step])
+  }, [step, questionId])
 
   const mealTimingContext = { mealsForTiming, confirmedMeals: confirmedMealTimes }
   const stepOptions = {
@@ -595,21 +668,46 @@ export default function OnboardingPage() {
     requireMultiGoals: true,
   }
 
+  const questionContext = {
+    mealsForTiming,
+    confirmedMeals: confirmedMealTimes,
+    requireBodyMeasurements,
+    planSlug,
+  }
+
+  const jumpToIncompleteStep = (
+    targetStep: number,
+    measurementsRequired: boolean = requireBodyMeasurements
+  ) => {
+    const questions = intakeQuestionsFor(form, measurementsRequired)
+    const target =
+      questions.find(
+        (question) =>
+          question.step === targetStep &&
+          validateIntakeQuestion(question.id, form, {
+            ...questionContext,
+            requireBodyMeasurements: measurementsRequired,
+            photos,
+            savedPhotoUrls: photoUrls,
+          }) != null
+      ) ?? firstQuestionForStep(questions, targetStep)
+    setStep(target.step)
+    setQuestionId(target.id)
+  }
+
   const handleNext = async () => {
-    let currentPhotos = photos
+    const currentPhotos = photos
     let currentPhotoUrls = mergeSavedPhotoUrls(stateRef.current.photoUrls, photoUrls)
+    const questions = intakeQuestionsFor(form, requireBodyMeasurements)
+    const current = questionById(questions, questionId) ?? firstQuestionForStep(questions, step)
 
     // If Continue thinks a photo is missing, re-read profile + draft once — mobile
     // remounts can leave React state behind a successful storage upload.
-    if (step === 21 && userId) {
-      const missingBefore = validateOnboardingStep(
-        step,
-        form,
-        currentPhotos,
-        currentPhotoUrls,
-        mealTimingContext,
-        stepOptions
-      )
+    if (current.id === 'photos' && userId) {
+      const missingBefore = validateIntakeQuestion(current.id, form, {
+        photos: currentPhotos,
+        savedPhotoUrls: currentPhotoUrls,
+      })
       if (missingBefore) {
         try {
           const { data: profile } = await supabase
@@ -628,49 +726,45 @@ export default function OnboardingPage() {
           )
           setPhotoUrls(currentPhotoUrls)
           stateRef.current = { ...stateRef.current, photoUrls: currentPhotoUrls }
-          saveOnboardingWizardDraft(userId, step, currentPhotoUrls)
+          saveOnboardingWizardDraft(userId, step, currentPhotoUrls, current.id)
         } catch {
           // Fall through to the normal validation error.
         }
       }
     }
 
-    const validationError = validateOnboardingStep(
-      step,
-      form,
-      currentPhotos,
-      currentPhotoUrls,
-      mealTimingContext,
-      stepOptions
-    )
+    const skipQuestionCheck =
+      !requireBodyMeasurements && NEW_CLIENT_ONLY_QUESTIONS.has(current.id)
+    let validationError = skipQuestionCheck
+      ? null
+      : validateIntakeQuestion(current.id, form, {
+          ...questionContext,
+          photos: currentPhotos,
+          savedPhotoUrls: currentPhotoUrls,
+        })
+    const currentIndex = questionIndexForId(questions, current.id)
+    const next = questions[Math.min(currentIndex + 1, questions.length - 1)] ?? current
+    // Leaving a step: also run the step-level rules (height format, BMI guard)
+    // that the server checks on completion.
+    if (!validationError && next.step !== current.step) {
+      validationError = validateOnboardingStep(
+        current.step,
+        form,
+        currentPhotos,
+        currentPhotoUrls,
+        mealTimingContext,
+        stepOptions
+      )
+    }
     if (validationError) {
       setError(validationError)
       return
     }
     setError('')
-    const wizardSteps = getOnboardingWizardSteps(form)
-    let wizardIndex = wizardSteps.indexOf(step)
-    if (wizardIndex < 0) {
-      // Left the day-1 path (e.g. review edit) — rejoin at the next must-have screen.
-      const rejoined = wizardSteps.find((s) => s > step) ?? wizardSteps[wizardSteps.length - 1] ?? 22
-      try {
-        await persistProgress(rejoined)
-        setStep(rejoined)
-      } catch (err) {
-        if (isChunkLoadError(err) && reloadForNewDeployment('onboarding-next')) return
-        const message = err instanceof Error ? err.message : 'Failed to save progress'
-        if (isSessionLostMessage(message)) {
-          setSignedOut(true)
-          return
-        }
-        setError(isChunkLoadError(err) ? CHUNK_LOAD_USER_MESSAGE : message)
-      }
-      return
-    }
-    const nextStep = wizardSteps[Math.min(wizardIndex + 1, wizardSteps.length - 1)] ?? step
     try {
-      await persistProgress(nextStep)
-      setStep(nextStep)
+      await persistProgress(next.step, false, next.id)
+      setStep(next.step)
+      setQuestionId(next.id)
     } catch (err) {
       if (isChunkLoadError(err) && reloadForNewDeployment('onboarding-next')) return
       const message = err instanceof Error ? err.message : 'Failed to save progress'
@@ -684,15 +778,12 @@ export default function OnboardingPage() {
 
   const handleBack = () => {
     setError('')
-    const wizardSteps = getOnboardingWizardSteps(form)
-    const wizardIndex = wizardSteps.indexOf(step)
-    if (wizardIndex < 0) {
-      const prev = [...wizardSteps].reverse().find((s) => s < step) ?? wizardSteps[0] ?? 0
-      setStep(prev)
-      return
-    }
-    const prevStep = wizardSteps[Math.max(wizardIndex - 1, 0)] ?? 0
-    setStep(prevStep)
+    const questions = intakeQuestionsFor(form, requireBodyMeasurements)
+    const current = questionById(questions, questionId) ?? firstQuestionForStep(questions, step)
+    const currentIndex = questionIndexForId(questions, current.id)
+    const prev = questions[Math.max(currentIndex - 1, 0)] ?? current
+    setStep(prev.step)
+    setQuestionId(prev.id)
   }
 
   const handleSubmit = async (e: FormEvent) => {
@@ -705,7 +796,7 @@ export default function OnboardingPage() {
     )
     if (incomplete) {
       setError(incomplete.error)
-      setStep(incomplete.step)
+      jumpToIncompleteStep(incomplete.step)
       return
     }
     if (!userId) return
@@ -735,11 +826,17 @@ export default function OnboardingPage() {
           stepOptions
         )
         if (incompleteAfterSave) {
-          if (/bicep|chest|thigh|navel|measurement/i.test(incompleteAfterSave.error)) {
+          const measurementsMissing = /bicep|chest|thigh|navel|measurement/i.test(
+            incompleteAfterSave.error
+          )
+          if (measurementsMissing) {
             setRequireBodyMeasurements(true)
           }
           setError(serverError || incompleteAfterSave.error)
-          setStep(incompleteAfterSave.step)
+          jumpToIncompleteStep(
+            incompleteAfterSave.step,
+            measurementsMissing || requireBodyMeasurements
+          )
           setSubmitting(false)
           return
         }
@@ -747,6 +844,7 @@ export default function OnboardingPage() {
           setRequireBodyMeasurements(true)
           setError(serverError)
           setStep(1)
+          setQuestionId('measurements')
           setSubmitting(false)
           return
         }
@@ -768,7 +866,12 @@ export default function OnboardingPage() {
 
   const handleEditSection = (targetStep: number) => {
     setError('')
-    setStep(targetStep)
+    const target = firstQuestionForStep(
+      intakeQuestionsFor(form, requireBodyMeasurements),
+      targetStep
+    )
+    setStep(target.step)
+    setQuestionId(target.id)
   }
 
   if (loading) {
@@ -793,12 +896,13 @@ export default function OnboardingPage() {
     )
   }
 
-  const wizardSteps = getOnboardingWizardSteps(form)
-  const wizardIndex = getWizardIndexForStep(step, wizardSteps)
-  const wizardCount = wizardSteps.length
-  const isLastWizardStep = step === 22 || wizardIndex >= wizardCount - 1
-  const progress = ((wizardIndex + 1) / wizardCount) * 100
-  const currentSection = getSectionForStep(step)
+  const questions = intakeQuestionsFor(form, requireBodyMeasurements)
+  const currentQuestion = questionById(questions, questionId) ?? firstQuestionForStep(questions, step)
+  const questionIndex = questionIndexForId(questions, currentQuestion.id)
+  const questionCount = questions.length
+  const isReviewQuestion = currentQuestion.id === 'review'
+  const progress = ((questionIndex + 1) / questionCount) * 100
+  const currentSection = currentQuestion.section
   const photoUploadInFlight =
     uploadingPhotos.front || uploadingPhotos.side || uploadingPhotos.back
   const busy = submitting || saving || photoUploadInFlight
@@ -817,7 +921,7 @@ export default function OnboardingPage() {
 
         <div style={s.progressMeta}>
           <span>
-            Step {wizardIndex + 1} of {wizardCount} · {currentSection}
+            Question {questionIndex + 1} of {questionCount} · {currentSection}
           </span>
           {(saving || savedAt) && (
             <span style={s.saved}>{saving ? 'Saving…' : savedAt ? `Saved ${savedAt}` : ''}</span>
@@ -847,30 +951,36 @@ export default function OnboardingPage() {
         <form
           id="onboarding-form"
           style={{ marginTop: 24 }}
-          onSubmit={isLastWizardStep ? handleSubmit : (ev) => { ev.preventDefault(); void handleNext() }}
+          onSubmit={isReviewQuestion ? handleSubmit : (ev) => { ev.preventDefault(); void handleNext() }}
         >
-          {renderStep(
-            step,
-            form,
-            updateForm,
-            photos,
-            photoUrls,
-            uploadingPhotos,
-            photoSlotErrors,
-            handlePhotoChange,
-            handleReferencePhoto,
-            referenceUploading,
-            handleEditSection,
-            mealsForTiming,
-            setMealsForTiming,
-            confirmedMealTimes,
-            setConfirmedMealTimes,
-            requireBodyMeasurements,
-            confirmedScrollers,
-            confirmScroller,
-            planSlug,
-            checkpointBeforeCamera
-          )}
+          <OneQuestionShell
+            questionKey={currentQuestion.id}
+            title={currentQuestion.title}
+            hint={currentQuestion.hint}
+          >
+            {renderQuestionFields(
+              currentQuestion.id,
+              form,
+              updateForm,
+              photos,
+              photoUrls,
+              uploadingPhotos,
+              photoSlotErrors,
+              handlePhotoChange,
+              handleReferencePhoto,
+              referenceUploading,
+              handleEditSection,
+              mealsForTiming,
+              setMealsForTiming,
+              confirmedMealTimes,
+              setConfirmedMealTimes,
+              requireBodyMeasurements,
+              confirmedScrollers,
+              confirmScroller,
+              planSlug,
+              checkpointBeforeCamera
+            )}
+          </OneQuestionShell>
 
           <div style={{ height: error ? 168 : 88 }} />
         </form>
@@ -885,12 +995,12 @@ export default function OnboardingPage() {
               {error}
             </div>
           )}
-          {wizardIndex > 0 && (
+          {questionIndex > 0 && (
             <button type="button" onClick={handleBack} style={s.backBtn} disabled={busy}>
               Back
             </button>
           )}
-          {!isLastWizardStep ? (
+          {!isReviewQuestion ? (
             <button
               type="submit"
               form="onboarding-form"
@@ -915,8 +1025,8 @@ export default function OnboardingPage() {
   )
 }
 
-function renderStep(
-  step: number,
+function renderQuestionFields(
+  questionId: string,
   form: OnboardingFormData,
   update: (patch: Partial<OnboardingFormData>) => void,
   photos: Record<PhotoKey, File | null>,
@@ -939,21 +1049,24 @@ function renderStep(
   planSlug: string,
   onBeforeCameraOpen: () => void | Promise<void>
 ) {
-  switch (step) {
-    case 0:
+  switch (questionId) {
+    case 'name':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Basic information</h2>
-          <p style={s.stepHint}>Let&apos;s start with the essentials.</p>
-          <Field label="Full name" required>
-            <input
-              type="text"
-              value={form.name}
-              onChange={(e) => update({ name: e.target.value })}
-              style={s.input}
-              autoComplete="name"
-            />
-          </Field>
+          <input
+            type="text"
+            value={form.name}
+            onChange={(e) => update({ name: e.target.value })}
+            style={s.input}
+            autoComplete="name"
+            aria-label="Full name"
+          />
+        </div>
+      )
+
+    case 'age':
+      return (
+        <div style={s.stepContent}>
           <NumberScroller
             label="Age"
             preset="age"
@@ -964,383 +1077,425 @@ function renderStep(
         </div>
       )
 
-    case 1:
+    case 'gender':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>About you</h2>
+          <ChipGroup
+            options={GENDER_OPTIONS}
+            value={form.gender}
+            onChange={(v) => {
+              const nextGoals = form.selected_goals.filter((goal) =>
+                isGoalVisibleForGender(goal, v)
+              )
+              update({
+                gender: v,
+                selected_goals: nextGoals,
+                fitness_goal: nextGoals[0] ?? (
+                  form.fitness_goal && isGoalVisibleForGender(form.fitness_goal, v)
+                    ? form.fitness_goal
+                    : ''
+                ),
+              })
+            }}
+          />
+        </div>
+      )
+
+    case 'height':
+      return (
+        <div style={s.stepContent}>
+          <HeightInput
+            value={form.height}
+            onChange={(height) => update({ height })}
+            required
+            fieldStyle={s.field}
+            inputStyle={s.input}
+          />
+        </div>
+      )
+
+    case 'weight':
+      return (
+        <div style={s.stepContent}>
+          <NumberScroller
+            label="Weight"
+            preset="weight"
+            value={form.weight}
+            onChange={(weight) => update({ weight })}
+            required
+          />
+        </div>
+      )
+
+    case 'measurements':
+      if (!requireBodyMeasurements) {
+        return (
+          <div style={s.stepContent}>
+            <p style={s.stepHint}>
+              Tape measurements are not needed here — you already have a plan. Log chest, thigh, and belly at navel on your weekly check-in instead.
+            </p>
+          </div>
+        )
+      }
+      return (
+        <div style={s.stepContent}>
           <p style={s.stepHint}>
-            Include height, weight, and tape measurements (chest, thigh, belly, and both flexed biceps).
+            Use a soft tape, whole numbers. Belly = waist at navel. Left and right biceps are flexed.
           </p>
-          <Field label="Gender" required>
-            <ChipGroup
-              options={GENDER_OPTIONS}
-              value={form.gender}
-              onChange={(v) => {
-                const nextGoals = form.selected_goals.filter((goal) =>
-                  isGoalVisibleForGender(goal, v)
-                )
-                update({
-                  gender: v,
-                  selected_goals: nextGoals,
-                  fitness_goal: nextGoals[0] ?? (
-                    form.fitness_goal && isGoalVisibleForGender(form.fitness_goal, v)
-                      ? form.fitness_goal
-                      : ''
-                  ),
-                })
-              }}
-            />
-          </Field>
-          <div style={{ display: 'grid', gap: 12 }}>
-            <HeightInput
-              value={form.height}
-              onChange={(height) => update({ height })}
-              required
-              fieldStyle={s.field}
-              inputStyle={s.input}
-            />
-            <NumberScroller
-              label="Weight"
-              preset="weight"
-              value={form.weight}
-              onChange={(weight) => update({ weight })}
+          <div style={{ display: 'grid', gap: 16 }}>
+            <MeasurementScroller
+              label="Chest"
+              kind="chest"
+              value={form.chest}
+              onChange={(chest) => update({ chest })}
               required
             />
-            {requireBodyMeasurements ? (
-              <Field
-                label="Body measurements"
-                required
-                hint="Type each soft-tape reading in cm (whole numbers). Belly = waist at navel. Left and right biceps are flexed."
-              >
-                <div style={{ display: 'grid', gap: 16 }}>
-                  <MeasurementScroller
-                    label="Chest"
-                    kind="chest"
-                    value={form.chest}
-                    onChange={(chest) => update({ chest })}
-                    required
-                  />
-                  <MeasurementScroller
-                    label="Thigh"
-                    kind="thigh"
-                    value={form.thigh}
-                    onChange={(thigh) => update({ thigh })}
-                    required
-                  />
-                  <MeasurementScroller
-                    label="Belly at navel"
-                    kind="navel"
-                    value={form.navel}
-                    onChange={(navel) => update({ navel })}
-                    required
-                  />
-                  <MeasurementScroller
-                    label="Left bicep (flexed)"
-                    kind="bicep"
-                    value={form.left_bicep}
-                    onChange={(left_bicep) => update({ left_bicep })}
-                    required
-                  />
-                  <MeasurementScroller
-                    label="Right bicep (flexed)"
-                    kind="bicep"
-                    value={form.right_bicep}
-                    onChange={(right_bicep) => update({ right_bicep })}
-                    required
-                  />
-                </div>
-              </Field>
-            ) : (
-              <p style={s.stepHint}>
-                Tape measurements are not needed here — you already have a plan. Log chest, thigh, and belly at navel on your weekly check-in instead.
-              </p>
-            )}
+            <MeasurementScroller
+              label="Thigh"
+              kind="thigh"
+              value={form.thigh}
+              onChange={(thigh) => update({ thigh })}
+              required
+            />
+            <MeasurementScroller
+              label="Belly at navel"
+              kind="navel"
+              value={form.navel}
+              onChange={(navel) => update({ navel })}
+              required
+            />
+            <MeasurementScroller
+              label="Left bicep (flexed)"
+              kind="bicep"
+              value={form.left_bicep}
+              onChange={(left_bicep) => update({ left_bicep })}
+              required
+            />
+            <MeasurementScroller
+              label="Right bicep (flexed)"
+              kind="bicep"
+              value={form.right_bicep}
+              onChange={(right_bicep) => update({ right_bicep })}
+              required
+            />
           </div>
         </div>
       )
 
-    case 2:
+    case 'goals':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Your goals</h2>
-          <Field label="What do you want to achieve?" required>
-            <PlanGoalSelector
-              planSlug={planSlug}
-              gender={form.gender}
-              bodyType={form.starting_body_type}
-              values={form.selected_goals}
-              onBodyTypeChange={(starting_body_type) => update({ starting_body_type })}
-              onChange={(selected_goals) =>
-                update({
-                  selected_goals,
-                  fitness_goal: selected_goals[0] ?? '',
-                })
-              }
-            />
-            <CoachPersonalitySelector
-              values={form.coach_personalities}
-              onChange={(coach_personalities) => update({ coach_personalities })}
-            />
-          </Field>
-          <Field
-            label="Describe your goals in detail"
-            hint="Optional but helps your coach plan the right journey — timeline, events, fat loss vs muscle, reverse diet, etc."
-          >
-            <textarea
-              value={form.goal_details}
-              onChange={(e) => update({ goal_details: e.target.value })}
-              placeholder="e.g. I want to cut aggressively for a wedding in 10 weeks, then slowly reverse so I don't regain. I've dieted before and rebound — need a structured plan."
-              style={s.textarea}
-              rows={5}
-            />
-          </Field>
+          <PlanGoalSelector
+            planSlug={planSlug}
+            gender={form.gender}
+            bodyType={form.starting_body_type}
+            values={form.selected_goals}
+            onBodyTypeChange={(starting_body_type) => update({ starting_body_type })}
+            onChange={(selected_goals) =>
+              update({
+                selected_goals,
+                fitness_goal: selected_goals[0] ?? '',
+              })
+            }
+          />
         </div>
       )
 
-    case 3:
+    case 'coach_style':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Goal timeline</h2>
-          <Field label="Target deadline" required>
-            <ChipGroup
-              options={GOAL_DEADLINE_OPTIONS}
-              value={form.goal_deadline}
-              onChange={(v) => update({ goal_deadline: v })}
-            />
-          </Field>
-          <Field label="Biggest struggle right now" required hint="Pick the closest match, then add detail if you like.">
-            <ChipGroup
-              options={STRUGGLE_OPTIONS}
-              value={form.biggest_struggle.split('|')[0] ?? ''}
-              onChange={(v) => {
-                const detail = form.biggest_struggle.includes('|') ? form.biggest_struggle.split('|').slice(1).join('|') : ''
-                update({ biggest_struggle: detail ? `${v}|${detail}` : v })
-              }}
-            />
-            <textarea
-              value={form.biggest_struggle.includes('|') ? form.biggest_struggle.split('|').slice(1).join('|') : ''}
-              onChange={(e) => {
-                const chip = form.biggest_struggle.split('|')[0] ?? ''
-                const selectedChip = STRUGGLE_OPTIONS.some((o) => o.value === chip) ? chip : ''
-                update({ biggest_struggle: selectedChip ? `${selectedChip}|${e.target.value}` : e.target.value })
-              }}
-              placeholder="Optional — tell your coach more about this…"
-              style={{ ...s.textarea, marginTop: 12 }}
-            />
-          </Field>
+          <CoachPersonalitySelector
+            values={form.coach_personalities}
+            onChange={(coach_personalities) => update({ coach_personalities })}
+          />
         </div>
       )
 
-    case 4:
+    case 'goal_details':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Daily life</h2>
-          <Field label="Occupation" required>
-            <ChipGroup options={OCCUPATION_OPTIONS} value={form.occupation} onChange={(v) => update({ occupation: v })} />
-          </Field>
-          <Field
-            label="Work, school, or college schedule"
-            required
-            hint="Tell us your typical day — class timings, office hours, shifts, commute, or free days."
-          >
-            <textarea
-              value={form.work_school_schedule}
-              onChange={(e) => update({ work_school_schedule: e.target.value })}
-              placeholder="e.g. College Mon–Fri 9am–2pm, commute until 3pm. Free evenings after 6. Sundays off."
-              rows={5}
-              style={s.textarea}
-            />
-          </Field>
-          <Field
-            label="Do you work a night shift?"
-            required
-            hint="Night shift means you are at work overnight and sleep during the day."
-          >
-            <ChipGroup
-              options={NIGHT_SHIFT_OPTIONS}
-              value={form.night_shift}
-              onChange={(v) =>
-                update(v === 'yes' || v === 'rotating' ? { night_shift: v } : { night_shift: v, night_shift_hours: '' })
-              }
-            />
-          </Field>
-          {form.night_shift === 'yes' || form.night_shift === 'rotating' ? (
-            <Field label="Night shift hours" required hint="Include when the shift runs and when you usually sleep.">
-              <textarea
-                value={form.night_shift_hours}
-                onChange={(e) => update({ night_shift_hours: e.target.value })}
-                placeholder="e.g. 10pm to 6am, Monday to Friday. I sleep 8am to 3pm."
-                rows={3}
-                style={s.textarea}
-              />
-            </Field>
-          ) : null}
-          <Field label="Daily activity level" required>
-            <ChipGroup options={ACTIVITY_OPTIONS} value={form.activity_level} onChange={(v) => update({ activity_level: v })} />
-          </Field>
+          <textarea
+            value={form.goal_details}
+            onChange={(e) => update({ goal_details: e.target.value })}
+            placeholder="e.g. I want to cut aggressively for a wedding in 10 weeks, then slowly reverse so I don't regain. I've dieted before and rebound — need a structured plan."
+            style={s.textarea}
+            rows={5}
+            aria-label="Goal details"
+          />
         </div>
       )
 
-    case 5:
+    case 'deadline':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Movement & sleep</h2>
-          <Field label="Daily steps (estimate)" required>
-            <ChipGroup options={STEPS_OPTIONS} value={form.daily_steps} onChange={(v) => update({ daily_steps: v })} />
-          </Field>
-          <Field label="Sleep duration" required>
-            <ChipGroup options={SLEEP_OPTIONS} value={form.sleep_duration} onChange={(v) => update({ sleep_duration: v })} />
-          </Field>
+          <ChipGroup
+            options={GOAL_DEADLINE_OPTIONS}
+            value={form.goal_deadline}
+            onChange={(v) => update({ goal_deadline: v })}
+          />
         </div>
       )
 
-    case 6:
+    case 'struggle':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Recovery habits</h2>
-          <Field label="Stress level" required>
-            <ChipGroup options={STRESS_OPTIONS} value={form.stress_level} onChange={(v) => update({ stress_level: v })} />
-          </Field>
-          <Field label="Water intake per day" required>
-            <ChipGroup options={WATER_OPTIONS} value={form.water_intake} onChange={(v) => update({ water_intake: v })} />
-          </Field>
-          <Field
-            label="Food + training push"
-            required
-            hint="Best results usually come from eating more food while also training and walking more (higher energy in + higher energy out). How hard should we push that for you?"
-          >
-            <RadioCards
-              name="flux_capacity"
-              options={FLUX_CAPACITY_OPTIONS}
-              value={form.flux_capacity}
-              onChange={(v) => update({ flux_capacity: v })}
-            />
-          </Field>
+          <p style={s.stepHint}>Pick the closest match, then add detail if you like.</p>
+          <ChipGroup
+            options={STRUGGLE_OPTIONS}
+            value={form.biggest_struggle.split('|')[0] ?? ''}
+            onChange={(v) => {
+              const detail = form.biggest_struggle.includes('|') ? form.biggest_struggle.split('|').slice(1).join('|') : ''
+              update({ biggest_struggle: detail ? `${v}|${detail}` : v })
+            }}
+          />
+          <textarea
+            value={form.biggest_struggle.includes('|') ? form.biggest_struggle.split('|').slice(1).join('|') : ''}
+            onChange={(e) => {
+              const chip = form.biggest_struggle.split('|')[0] ?? ''
+              const selectedChip = STRUGGLE_OPTIONS.some((o) => o.value === chip) ? chip : ''
+              update({ biggest_struggle: selectedChip ? `${selectedChip}|${e.target.value}` : e.target.value })
+            }}
+            placeholder="Optional — tell your coach more about this…"
+            style={{ ...s.textarea, marginTop: 12 }}
+            aria-label="Struggle details"
+          />
         </div>
       )
 
-    case 7:
+    case 'occupation':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Training setup</h2>
-          <Field label="Where do you train?" required>
-            <ChipGroup options={TRAINING_LOCATION_OPTIONS} value={form.training_location} onChange={(v) => update({ training_location: v })} />
-          </Field>
-          <Field label="Training experience" required>
-            <RadioCards
-              name="training_experience"
-              options={TRAINING_OPTIONS}
-              value={form.training_experience}
-              onChange={(v) => update({ training_experience: v })}
-            />
-          </Field>
-          <Field label="How long have you been training?" required>
-            <ChipGroup
-              options={TRAINING_DURATION_OPTIONS}
-              value={form.training_duration}
-              onChange={(v) => update({ training_duration: v })}
-            />
-          </Field>
-          <Field
-            label="Daily activity outside the workout"
-            required
-            hint="A desk day with little walking is sedentary or lightly active."
-          >
-            <ChipGroup
-              options={ACTIVITY_OPTIONS}
-              value={form.activity_level}
-              onChange={(v) => update({ activity_level: v })}
-            />
-          </Field>
+          <ChipGroup options={OCCUPATION_OPTIONS} value={form.occupation} onChange={(v) => update({ occupation: v })} />
         </div>
       )
 
-    case 8:
+    case 'schedule':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Training schedule</h2>
-          <Field label="Days available per week" required>
-            <ChipGroup
-              options={DAYS_PER_WEEK_OPTIONS}
-              value={form.training_days_per_week}
-              onChange={(v) => {
-                const expected = parseTrainingDaysPerWeek(v)
-                let nextDays = v === '7' ? allWeekdayValues() : form.training_available_days ?? []
-                if (expected && nextDays.length > expected) nextDays = nextDays.slice(0, expected)
-                update({
-                  training_days_per_week: v,
-                  training_available_days: nextDays,
-                })
-              }}
-            />
-          </Field>
+          <textarea
+            value={form.work_school_schedule}
+            onChange={(e) => update({ work_school_schedule: e.target.value })}
+            placeholder="e.g. College Mon–Fri 9am–2pm, commute until 3pm. Free evenings after 6. Sundays off."
+            rows={5}
+            style={s.textarea}
+            aria-label="Work, school, or college schedule"
+          />
+        </div>
+      )
+
+    case 'night_shift':
+      return (
+        <div style={s.stepContent}>
+          <p style={s.stepHint}>Night shift means you are at work overnight and sleep during the day.</p>
+          <ChipGroup
+            options={NIGHT_SHIFT_OPTIONS}
+            value={form.night_shift}
+            onChange={(v) =>
+              update(v === 'yes' || v === 'rotating' ? { night_shift: v } : { night_shift: v, night_shift_hours: '' })
+            }
+          />
+        </div>
+      )
+
+    case 'night_shift_hours':
+      return (
+        <div style={s.stepContent}>
+          <p style={s.stepHint}>Include when the shift runs and when you usually sleep.</p>
+          <textarea
+            value={form.night_shift_hours}
+            onChange={(e) => update({ night_shift_hours: e.target.value })}
+            placeholder="e.g. 10pm to 6am, Monday to Friday. I sleep 8am to 3pm."
+            rows={3}
+            style={s.textarea}
+            aria-label="Night shift hours"
+          />
+        </div>
+      )
+
+    case 'activity':
+      return (
+        <div style={s.stepContent}>
+          <p style={s.stepHint}>A desk day with little walking is sedentary or lightly active.</p>
+          <ChipGroup options={ACTIVITY_OPTIONS} value={form.activity_level} onChange={(v) => update({ activity_level: v })} />
+        </div>
+      )
+
+    case 'steps':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={STEPS_OPTIONS} value={form.daily_steps} onChange={(v) => update({ daily_steps: v })} />
+        </div>
+      )
+
+    case 'sleep':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={SLEEP_OPTIONS} value={form.sleep_duration} onChange={(v) => update({ sleep_duration: v })} />
+        </div>
+      )
+
+    case 'stress':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={STRESS_OPTIONS} value={form.stress_level} onChange={(v) => update({ stress_level: v })} />
+        </div>
+      )
+
+    case 'water':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={WATER_OPTIONS} value={form.water_intake} onChange={(v) => update({ water_intake: v })} />
+        </div>
+      )
+
+    case 'flux':
+      return (
+        <div style={s.stepContent}>
+          <p style={s.stepHint}>
+            Best results usually come from eating more food while also training and walking more (higher energy in + higher energy out). How hard should we push that for you?
+          </p>
+          <RadioCards
+            name="flux_capacity"
+            options={FLUX_CAPACITY_OPTIONS}
+            value={form.flux_capacity}
+            onChange={(v) => update({ flux_capacity: v })}
+          />
+        </div>
+      )
+
+    case 'train_where':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={TRAINING_LOCATION_OPTIONS} value={form.training_location} onChange={(v) => update({ training_location: v })} />
+        </div>
+      )
+
+    case 'experience':
+      return (
+        <div style={s.stepContent}>
+          <RadioCards
+            name="training_experience"
+            options={TRAINING_OPTIONS}
+            value={form.training_experience}
+            onChange={(v) => update({ training_experience: v })}
+          />
+        </div>
+      )
+
+    case 'train_duration':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={TRAINING_DURATION_OPTIONS}
+            value={form.training_duration}
+            onChange={(v) => update({ training_duration: v })}
+          />
+        </div>
+      )
+
+    case 'days_week':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={DAYS_PER_WEEK_OPTIONS}
+            value={form.training_days_per_week}
+            onChange={(v) => {
+              const expected = parseTrainingDaysPerWeek(v)
+              let nextDays = v === '7' ? allWeekdayValues() : form.training_available_days ?? []
+              if (expected && nextDays.length > expected) nextDays = nextDays.slice(0, expected)
+              update({
+                training_days_per_week: v,
+                training_available_days: nextDays,
+              })
+            }}
+          />
+        </div>
+      )
+
+    case 'train_days':
+      return (
+        <div style={s.stepContent}>
           {trainingDaysNeedWeekdays(form.training_days_per_week) && (
-            <Field
-              label="Which days can you train?"
-              required
-              hint={`Select exactly ${form.training_days_per_week} day${form.training_days_per_week === '1' ? '' : 's'}`}
-            >
+            <>
+              <p style={s.stepHint}>
+                Select exactly {form.training_days_per_week} day{form.training_days_per_week === '1' ? '' : 's'}.
+              </p>
               <MultiChipGroup
                 options={WEEKDAY_OPTIONS}
                 values={form.training_available_days ?? []}
                 max={parseTrainingDaysPerWeek(form.training_days_per_week) ?? undefined}
                 onChange={(training_available_days) => update({ training_available_days })}
               />
-            </Field>
+            </>
           )}
-          <Field label="Workout duration" required>
-            <ChipGroup options={WORKOUT_DURATION_OPTIONS} value={form.workout_duration} onChange={(v) => update({ workout_duration: v })} />
-          </Field>
-          <Field label="Preferred workout time" required>
-            <ChipGroup options={WORKOUT_TIME_OPTIONS} value={form.preferred_workout_time} onChange={(v) => update({ preferred_workout_time: v })} />
-          </Field>
-          <Field
-            label="How much time can you give to extra cardio?"
-            hint="Extra cardio is on top of your strength training and daily steps. Pick what you can keep up every week, not your best week."
-            required
-          >
-            <ChipGroup options={CARDIO_TIME_OPTIONS} value={form.cardio_time} onChange={(v) => update({ cardio_time: v })} />
-          </Field>
-          <Field
-            label="How hard should each set feel?"
-            hint="Optional. Decide for me matches your experience."
-          >
-            <ChipGroup
-              options={WORKOUT_INTENSITY_OPTIONS}
-              value={form.workout_intensity}
-              onChange={(v) => update({ workout_intensity: v })}
-            />
-          </Field>
-          <Field
-            label="How much work in each session?"
-            hint="Optional. This is the number of sets, not how heavy they feel."
-          >
-            <ChipGroup
-              options={WORKOUT_VOLUME_OPTIONS}
-              value={form.workout_volume}
-              onChange={(v) => update({ workout_volume: v })}
-            />
-          </Field>
-          <Field
-            label="Workout split preference"
-            required
-            hint="Not sure? Pick Decide for me — we use upper/lower, or push/pull/legs when you train 3 or 6 days."
-          >
-            <ChipGroup
-              options={ONBOARDING_SPLIT_PREFERENCE_OPTIONS}
-              value={form.workout_split_preference}
-              onChange={(v) => update({ workout_split_preference: v })}
-            />
-          </Field>
         </div>
       )
 
-    case 9: {
+    case 'session_length':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={WORKOUT_DURATION_OPTIONS} value={form.workout_duration} onChange={(v) => update({ workout_duration: v })} />
+        </div>
+      )
+
+    case 'train_time':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={WORKOUT_TIME_OPTIONS} value={form.preferred_workout_time} onChange={(v) => update({ preferred_workout_time: v })} />
+        </div>
+      )
+
+    case 'cardio_time':
+      return (
+        <div style={s.stepContent}>
+          <p style={s.stepHint}>
+            Elevated heart-rate cardio is brisk work that keeps you breathing hard, on top of your strength training and daily steps.
+          </p>
+          <ChipGroup options={CARDIO_TIME_OPTIONS} value={form.cardio_time} onChange={(v) => update({ cardio_time: v })} />
+        </div>
+      )
+
+    case 'workout_split':
+      return (
+        <div style={s.stepContent}>
+          <p style={s.stepHint}>
+            Not sure? Pick Decide for me — we use upper/lower, or push/pull/legs when you train 3 or 6 days.
+          </p>
+          <ChipGroup
+            options={ONBOARDING_SPLIT_PREFERENCE_OPTIONS}
+            value={form.workout_split_preference}
+            onChange={(v) => update({ workout_split_preference: v })}
+          />
+        </div>
+      )
+
+    case 'workout_intensity':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={WORKOUT_INTENSITY_OPTIONS}
+            value={form.workout_intensity}
+            onChange={(v) => update({ workout_intensity: v })}
+          />
+        </div>
+      )
+
+    case 'workout_volume':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={WORKOUT_VOLUME_OPTIONS}
+            value={form.workout_volume}
+            onChange={(v) => update({ workout_volume: v })}
+          />
+        </div>
+      )
+
+    case 'equipment': {
       const atGym = trainsAtGym(form.training_location)
       const atHome = form.training_location === 'home' || form.training_location === 'both'
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>{atGym && !atHome ? 'Your gym' : 'Equipment'}</h2>
           <p style={s.stepHint}>
             {atGym
               ? 'Optional. Tick stations you are sure about, or leave this blank and press Continue. Dumbbell weight and machine photos are optional too.'
@@ -1440,46 +1595,46 @@ function renderStep(
       )
     }
 
-    case 10:
+    case 'movement':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Movement & recent training</h2>
           <p style={s.stepHint}>
             These help your coach choose the right starting point and avoid movements that cause problems.
           </p>
-          <Field label="Can you comfortably perform squats?" required>
+          <Field label="Squats" required>
             <ChipGroup
               options={MOVEMENT_COMFORT_OPTIONS}
               value={form.can_squat}
               onChange={(v) => update({ can_squat: v })}
             />
           </Field>
-          <Field label="Can you comfortably perform push-ups?" required>
+          <Field label="Push-ups" required>
             <ChipGroup
               options={MOVEMENT_COMFORT_OPTIONS}
               value={form.can_pushup}
               onChange={(v) => update({ can_pushup: v })}
             />
           </Field>
-          <Field label="Can you comfortably perform pull-ups?" required>
+          <Field label="Pull-ups" required>
             <ChipGroup
               options={MOVEMENT_COMFORT_OPTIONS}
               value={form.can_pullup}
               onChange={(v) => update({ can_pullup: v })}
             />
           </Field>
-          <Field
-            label="Have you been following any workout program recently?"
-            required
-            hint='Briefly describe it, or write "None".'
-          >
-            <textarea
-              value={form.recent_program}
-              onChange={(e) => update({ recent_program: e.target.value })}
-              placeholder='e.g. PPL 4 days/week for 2 months, or "None"'
-              style={s.textarea}
-            />
-          </Field>
+        </div>
+      )
+
+    case 'recent_program':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.recent_program}
+            onChange={(e) => update({ recent_program: e.target.value })}
+            placeholder='e.g. PPL 4 days/week for 2 months, or "None"'
+            style={s.textarea}
+            aria-label="Recent workout program"
+          />
           <Field label="Favourite exercises" hint="Optional — helps your coach program what you enjoy.">
             <textarea
               value={form.favorite_exercises}
@@ -1499,101 +1654,149 @@ function renderStep(
         </div>
       )
 
-    case 11:
+    case 'injuries':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Medical background</h2>
-          <Field label="Current or past injuries" required>
-            <textarea
-              value={form.injuries}
-              onChange={(e) => update({ injuries: e.target.value })}
-              placeholder="e.g. old shoulder injury, or None"
-              style={s.textarea}
-            />
-          </Field>
-          <Field label="Medical conditions" hint="Optional — diabetes, thyroid, PCOS, etc.">
-            <textarea
-              value={form.medical_notes}
-              onChange={(e) => update({ medical_notes: e.target.value })}
-              style={s.textarea}
-            />
-          </Field>
-          <Field label="Acne" required>
-            <ChipGroup options={ACNE_OPTIONS} value={form.acne_status} onChange={(v) => update({ acne_status: v })} />
-          </Field>
-          <Field label="Hair loss" required>
-            <ChipGroup options={HAIR_LOSS_OPTIONS} value={form.hair_loss_status} onChange={(v) => update({ hair_loss_status: v })} />
-          </Field>
-          <Field label="Sexual health" required>
-            <ChipGroup options={SEXUAL_HEALTH_OPTIONS} value={form.sexual_health_status} onChange={(v) => update({ sexual_health_status: v })} />
-          </Field>
+          <textarea
+            value={form.injuries}
+            onChange={(e) => update({ injuries: e.target.value })}
+            placeholder="e.g. old shoulder injury, or None"
+            style={s.textarea}
+            aria-label="Current or past injuries"
+          />
         </div>
       )
 
-    case 12:
+    case 'medical': {
+      const parsed = parseMedicalConditionNotes(form.medical_notes)
+      const showOther = parsed.selected.includes('other') || parsed.other.length > 0
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Health & medications</h2>
-          <Field label="Pain during exercise?" required>
-            <ChipGroup options={PAIN_OPTIONS} value={form.pain_during_exercise} onChange={(v) => update({ pain_during_exercise: v })} />
-          </Field>
-          <Field label="Current medications" hint="Optional">
+          <MultiChipGroup
+            options={MEDICAL_CONDITION_OPTIONS}
+            values={parsed.selected}
+            onChange={(values) => {
+              const added = values.find((value) => !parsed.selected.includes(value))
+              const removed = parsed.selected.find((value) => !values.includes(value))
+              const toggled = added ?? removed
+              if (!toggled) return
+              const next = toggleMedicalConditionSelection(parsed.selected, toggled)
+              update({
+                medical_notes: formatMedicalConditionNotes(
+                  next,
+                  next.includes('other') ? parsed.other : ''
+                ),
+              })
+            }}
+          />
+          {showOther && (
             <textarea
-              value={form.medications}
-              onChange={(e) => update({ medications: e.target.value })}
-              placeholder="List any medications or write None"
-              style={s.textarea}
-            />
-          </Field>
-        </div>
-      )
-
-    case 13:
-      return (
-        <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Diet type</h2>
-          <Field label="Which best describes your diet?" required>
-            <RadioCards
-              name="diet_preference"
-              options={DIET_OPTIONS}
-              value={form.diet_preference}
-              onChange={(v) =>
+              value={parsed.other}
+              onChange={(e) =>
                 update({
-                  diet_preference: v,
-                  ...(v !== 'non_vegetarian'
-                    ? {
-                        chicken_days: '',
-                        fish_days: '',
-                        chicken_allowed_days: [],
-                        fish_allowed_days: [],
-                      }
-                    : null),
-                  ...(v !== 'eggetarian' && v !== 'non_vegetarian'
-                    ? { egg_allowed_days: [] }
-                    : null),
+                  medical_notes: formatMedicalConditionNotes(
+                    parsed.selected.includes('other')
+                      ? parsed.selected
+                      : [...parsed.selected.filter((value) => value !== 'none'), 'other'],
+                    e.target.value
+                  ),
                 })
               }
+              placeholder="Describe any other condition…"
+              style={{ ...s.textarea, marginTop: 12 }}
+              aria-label="Other medical conditions"
             />
-          </Field>
-          <Field
-            label="Meal variety across the week"
-            required
-            hint="Should your diet chart stay the same each day, mix repeat + variety days, or change every day?"
-          >
-            <RadioCards
-              name="diet_variety"
-              options={DIET_VARIETY_OPTIONS}
-              value={form.diet_variety}
-              onChange={(v) => update({ diet_variety: v })}
-            />
-          </Field>
+          )}
+        </div>
+      )
+    }
+
+    case 'acne':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={ACNE_OPTIONS} value={form.acne_status} onChange={(v) => update({ acne_status: v })} />
         </div>
       )
 
-    case 14:
+    case 'hair_loss':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Protein sources</h2>
+          <ChipGroup options={HAIR_LOSS_OPTIONS} value={form.hair_loss_status} onChange={(v) => update({ hair_loss_status: v })} />
+        </div>
+      )
+
+    case 'sexual_health':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={SEXUAL_HEALTH_OPTIONS} value={form.sexual_health_status} onChange={(v) => update({ sexual_health_status: v })} />
+        </div>
+      )
+
+    case 'pain':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={PAIN_OPTIONS} value={form.pain_during_exercise} onChange={(v) => update({ pain_during_exercise: v })} />
+        </div>
+      )
+
+    case 'medications':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.medications}
+            onChange={(e) => update({ medications: e.target.value })}
+            placeholder="List any medications or write None"
+            style={s.textarea}
+            aria-label="Current medications"
+          />
+        </div>
+      )
+
+    case 'diet_type':
+      return (
+        <div style={s.stepContent}>
+          <RadioCards
+            name="diet_preference"
+            options={DIET_OPTIONS}
+            value={form.diet_preference}
+            onChange={(v) =>
+              update({
+                diet_preference: v,
+                ...(v !== 'non_vegetarian'
+                  ? {
+                      chicken_days: '',
+                      fish_days: '',
+                      chicken_allowed_days: [],
+                      fish_allowed_days: [],
+                    }
+                  : null),
+                ...(v !== 'eggetarian' && v !== 'non_vegetarian'
+                  ? { egg_allowed_days: [] }
+                  : null),
+              })
+            }
+          />
+        </div>
+      )
+
+    case 'diet_variety':
+      return (
+        <div style={s.stepContent}>
+          <p style={s.stepHint}>
+            Should your diet chart stay the same each day, mix repeat + variety days, or change every day?
+          </p>
+          <RadioCards
+            name="diet_variety"
+            options={DIET_VARIETY_OPTIONS}
+            value={form.diet_variety}
+            onChange={(v) => update({ diet_variety: v })}
+          />
+        </div>
+      )
+
+    case 'protein_days':
+      return (
+        <div style={s.stepContent}>
           <Field label="Egg days per week">
             <ChipGroup
               options={PROTEIN_DAYS_OPTIONS}
@@ -1674,9 +1877,6 @@ function renderStep(
               )}
             </>
           )}
-          <Field label="Do you use whey protein?" required>
-            <ChipGroup options={WHEY_OPTIONS} value={form.whey_protein} onChange={(v) => update({ whey_protein: v })} />
-          </Field>
           <Field
             label="Any days or situations where you can’t follow the options above?"
             hint="Optional — e.g. Tue office lunch is veg only, travel on weekends, can’t cook Thu"
@@ -1692,25 +1892,36 @@ function renderStep(
         </div>
       )
 
-    case 15:
+    case 'whey':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Food preferences</h2>
-          <Field label="Allergies" hint="Optional">
-            <textarea
-              value={form.food_allergies}
-              onChange={(e) => update({ food_allergies: e.target.value })}
-              placeholder="e.g. nuts, dairy, gluten"
-              style={s.textarea}
-            />
-          </Field>
-          <Field label="Foods you dislike" hint="Optional">
-            <textarea
-              value={form.foods_disliked}
-              onChange={(e) => update({ foods_disliked: e.target.value })}
-              style={s.textarea}
-            />
-          </Field>
+          <ChipGroup options={WHEY_OPTIONS} value={form.whey_protein} onChange={(v) => update({ whey_protein: v })} />
+        </div>
+      )
+
+    case 'allergies':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.food_allergies}
+            onChange={(e) => update({ food_allergies: e.target.value })}
+            placeholder="e.g. nuts, dairy, gluten"
+            style={s.textarea}
+            aria-label="Food allergies"
+          />
+        </div>
+      )
+
+    case 'dislikes':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.foods_disliked}
+            onChange={(e) => update({ foods_disliked: e.target.value })}
+            placeholder="e.g. bitter gourd, mushrooms"
+            style={s.textarea}
+            aria-label="Foods you dislike"
+          />
           <Field
             label="Any previous diets you followed that didn't work?"
             hint="Optional — helps your coach avoid repeating what hasn't worked for you."
@@ -1725,18 +1936,88 @@ function renderStep(
         </div>
       )
 
-    case 16:
+    case 'fruits_liked':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Budget & cooking</h2>
-          <Field label="Favourite foods" hint="Optional">
-            <textarea
-              value={form.favorite_foods}
-              onChange={(e) => update({ favorite_foods: e.target.value })}
-              placeholder="Foods you enjoy and eat often"
-              style={s.textarea}
-            />
-          </Field>
+          <textarea
+            value={form.fruits_liked}
+            onChange={(e) => update({ fruits_liked: e.target.value })}
+            placeholder="e.g. banana, apple, papaya"
+            style={s.textarea}
+            aria-label="Fruits you like"
+          />
+        </div>
+      )
+
+    case 'fruits_disliked':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.fruits_disliked}
+            onChange={(e) => update({ fruits_disliked: e.target.value })}
+            placeholder="e.g. banana, citrus"
+            style={s.textarea}
+            aria-label="Fruits you do not want"
+          />
+        </div>
+      )
+
+    case 'veg_liked':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.vegetables_liked}
+            onChange={(e) => update({ vegetables_liked: e.target.value })}
+            placeholder="e.g. bhindi, lauki, beans, cucumber"
+            style={s.textarea}
+            aria-label="Vegetables you like"
+          />
+        </div>
+      )
+
+    case 'veg_disliked':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.vegetables_disliked}
+            onChange={(e) => update({ vegetables_disliked: e.target.value })}
+            placeholder="e.g. bitter gourd, brinjal"
+            style={s.textarea}
+            aria-label="Vegetables you do not want"
+          />
+        </div>
+      )
+
+    case 'oats':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={YES_NO_SOMETIMES_OPTIONS} value={form.oats_ok} onChange={(oats_ok) => update({ oats_ok })} />
+        </div>
+      )
+
+    case 'dairy':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={YES_NO_SOMETIMES_OPTIONS} value={form.dairy_ok} onChange={(dairy_ok) => update({ dairy_ok })} />
+        </div>
+      )
+
+    case 'favorites':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.favorite_foods}
+            onChange={(e) => update({ favorite_foods: e.target.value })}
+            placeholder="Foods you enjoy and eat often"
+            style={s.textarea}
+            aria-label="Favourite foods"
+          />
+        </div>
+      )
+
+    case 'budget':
+      return (
+        <div style={s.stepContent}>
           <NumberScroller
             label="Monthly food budget"
             preset="food_budget"
@@ -1745,166 +2026,134 @@ function renderStep(
             required
             hint="Type your monthly food budget in rupees."
           />
-          <Field label="Cooking ability" required>
-            <ChipGroup options={COOKING_OPTIONS} value={form.cooking_ability} onChange={(v) => update({ cooking_ability: v })} />
-          </Field>
         </div>
       )
 
-    case 17:
+    case 'cooking':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>What you eat now</h2>
-          <Field
-            label="Can you change breakfast, lunch, and dinner?"
-            required
-            hint="Hostel, PG, dorm, and mess meals stay as they are served."
-          >
-            <RadioCards
-              name="meal_control"
-              options={MEAL_CONTROL_OPTIONS}
-              value={form.meal_control}
-              onChange={(meal_control) =>
-                update(
-                  mealsAreFixed(meal_control)
-                    ? { meal_control, who_cooks: 'pg_hostel', family_dinner: 'no' }
-                    : {
-                        meal_control,
-                        who_cooks: form.who_cooks === 'pg_hostel' ? '' : form.who_cooks,
-                        family_dinner: '',
-                      }
-                )
-              }
-            />
-          </Field>
-          <Field
-            label={mealsAreFixed(form.meal_control) ? 'Breakfast that is served' : 'Typical breakfast'}
-            required
-            hint={
-              mealsAreFixed(form.meal_control)
-                ? 'Write the meal as it is served. Do not change it into a different plate.'
-                : 'Include the usual amount, such as 2 rotis or 1 bowl.'
-            }
-          >
-            <textarea
-              value={form.breakfast}
-              onChange={(e) => update({ breakfast: e.target.value })}
-              placeholder={
-                mealsAreFixed(form.meal_control)
-                  ? 'e.g. 4 idli, sambar, and chai'
-                  : 'e.g. 2 slices of bread and chai, or 1 bowl poha'
-              }
-              style={s.textarea}
-            />
-          </Field>
-          <Field
-            label={mealsAreFixed(form.meal_control) ? 'Lunch that is served' : 'Typical lunch'}
-            required
-            hint={mealsAreFixed(form.meal_control) ? 'Write what is put on the plate.' : 'Include the usual amount.'}
-          >
-            <textarea
-              value={form.lunch}
-              onChange={(e) => update({ lunch: e.target.value })}
-              placeholder={
-                mealsAreFixed(form.meal_control)
-                  ? 'e.g. rice, dal, a vegetable, and curd'
-                  : 'e.g. 2 rotis, 1 katori dal, and sabzi'
-              }
-              style={s.textarea}
-            />
-          </Field>
-          <Field label={mealsAreFixed(form.meal_control) ? 'What is usually served?' : 'Usual staple'} required>
-            <ChipGroup options={STAPLE_OPTIONS} value={form.staple} onChange={(staple) => update({ staple })} />
-          </Field>
-          {!mealsAreFixed(form.meal_control) && (
-            <Field label="Who cooks?" required>
-              <ChipGroup options={WHO_COOKS_OPTIONS} value={form.who_cooks} onChange={(who_cooks) => update({ who_cooks })} />
-            </Field>
-          )}
-          <Field
-            label={
-              mealsAreFixed(form.meal_control)
-                ? 'Days you eat away from the mess'
-                : 'Days you eat out, from a tiffin, or at a canteen'
-            }
-            required
-          >
-            <ChipGroup
-              options={EAT_OUT_DAY_OPTIONS}
-              value={form.eat_out_days}
-              onChange={(eat_out_days) =>
-                update({
-                  eat_out_days,
-                  eat_out_weekdays: eat_out_days === '0' ? [] : form.eat_out_weekdays,
-                })
-              }
-            />
-          </Field>
-          {Number(form.eat_out_days) > 0 && (
-            <Field
-              label="Which days are those?"
-              required
-              hint={`Select ${form.eat_out_days} day${form.eat_out_days === '1' ? '' : 's'}.`}
-            >
-              <MultiChipGroup
-                options={WEEKDAY_OPTIONS}
-                values={form.eat_out_weekdays}
-                onChange={(eat_out_weekdays) => update({ eat_out_weekdays })}
-              />
-            </Field>
-          )}
+          <ChipGroup options={COOKING_OPTIONS} value={form.cooking_ability} onChange={(v) => update({ cooking_ability: v })} />
         </div>
       )
 
-    case 18:
+    case 'breakfast':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Evening eating</h2>
-          <Field
-            label={mealsAreFixed(form.meal_control) ? 'Dinner that is served' : 'Typical dinner'}
-            required
-            hint={
-              mealsAreFixed(form.meal_control)
-                ? 'Write the dinner as it is served.'
-                : 'Include the usual amount.'
+          <textarea
+            value={form.breakfast}
+            onChange={(e) => update({ breakfast: e.target.value })}
+            placeholder="e.g. 2 slices of bread and chai, or 1 bowl poha"
+            style={s.textarea}
+            aria-label="Typical breakfast"
+          />
+        </div>
+      )
+
+    case 'lunch':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.lunch}
+            onChange={(e) => update({ lunch: e.target.value })}
+            placeholder="e.g. 2 rotis, 1 katori dal, and sabzi"
+            style={s.textarea}
+            aria-label="Typical lunch"
+          />
+        </div>
+      )
+
+    case 'staple':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={STAPLE_OPTIONS} value={form.staple} onChange={(staple) => update({ staple })} />
+        </div>
+      )
+
+    case 'who_cooks':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup options={WHO_COOKS_OPTIONS} value={form.who_cooks} onChange={(who_cooks) => update({ who_cooks })} />
+        </div>
+      )
+
+    case 'eat_out':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={EAT_OUT_DAY_OPTIONS}
+            value={form.eat_out_days}
+            onChange={(eat_out_days) =>
+              update({
+                eat_out_days,
+                eat_out_weekdays: eat_out_days === '0' ? [] : form.eat_out_weekdays,
+              })
             }
-          >
-            <textarea
-              value={form.dinner}
-              onChange={(e) => update({ dinner: e.target.value })}
-              placeholder={
-                mealsAreFixed(form.meal_control)
-                  ? 'e.g. 3 chapati, a vegetable, and dal'
-                  : 'e.g. 1 bowl rice, dal, and sabzi'
-              }
-              style={s.textarea}
-            />
-          </Field>
-          <Field label="Snacks" required hint='Include the amount, or write "None".'>
-            <textarea
-              value={form.snacks}
-              onChange={(e) => update({ snacks: e.target.value })}
-              placeholder="e.g. chai and 2 biscuits at 5pm, or None"
-              style={s.textarea}
-            />
-          </Field>
-          <Field label="Morning drink" required hint='How many cups, or write "None".'>
-            <textarea
-              value={form.morning_drink}
-              onChange={(e) => update({ morning_drink: e.target.value })}
-              placeholder="e.g. 2 cups chai with milk and sugar"
-              style={s.textarea}
-            />
-          </Field>
-          {!mealsAreFixed(form.meal_control) && (
-            <Field label="Is dinner a shared family plate?" required>
-              <ChipGroup
-                options={FAMILY_DINNER_OPTIONS}
-                value={form.family_dinner}
-                onChange={(family_dinner) => update({ family_dinner })}
-              />
-            </Field>
-          )}
+          />
+        </div>
+      )
+
+    case 'eat_out_days':
+      return (
+        <div style={s.stepContent}>
+          <p style={s.stepHint}>
+            Select {form.eat_out_days} day{form.eat_out_days === '1' ? '' : 's'}.
+          </p>
+          <MultiChipGroup
+            options={WEEKDAY_OPTIONS}
+            values={form.eat_out_weekdays}
+            onChange={(eat_out_weekdays) => update({ eat_out_weekdays })}
+          />
+        </div>
+      )
+
+    case 'dinner':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.dinner}
+            onChange={(e) => update({ dinner: e.target.value })}
+            placeholder="e.g. 1 bowl rice, dal, and sabzi"
+            style={s.textarea}
+            aria-label="Typical dinner"
+          />
+        </div>
+      )
+
+    case 'snacks':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.snacks}
+            onChange={(e) => update({ snacks: e.target.value })}
+            placeholder="e.g. chai and 2 biscuits at 5pm, or None"
+            style={s.textarea}
+            aria-label="Snacks"
+          />
+        </div>
+      )
+
+    case 'morning_drink':
+      return (
+        <div style={s.stepContent}>
+          <p style={s.stepHint}>Include how many cups.</p>
+          <textarea
+            value={form.morning_drink}
+            onChange={(e) => update({ morning_drink: e.target.value })}
+            placeholder="e.g. 2 cups chai with milk and sugar"
+            style={s.textarea}
+            aria-label="Morning drink"
+          />
+        </div>
+      )
+
+    case 'family_dinner':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={FAMILY_DINNER_OPTIONS}
+            value={form.family_dinner}
+            onChange={(family_dinner) => update({ family_dinner })}
+          />
           <PhotoSourceControl
             label="Photo of one normal meal"
             onFiles={onReferencePhoto('thali_photo')}
@@ -1921,10 +2170,9 @@ function renderStep(
         </div>
       )
 
-    case 19:
+    case 'meal_times':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Meal timings</h2>
           <p style={s.stepHint}>Select which meals you want to set times for, enter approximate times, then confirm each one.</p>
 
           <Field label="Which meals should we time?" required>
@@ -2029,26 +2277,40 @@ function renderStep(
         </div>
       )
 
-    case 20:
+    case 'takes_supplements':
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Supplements</h2>
-          <Field label="Current supplements" required hint='List everything you take, or write "None".'>
-            <textarea
-              value={form.current_supplements}
-              onChange={(e) => update({ current_supplements: e.target.value })}
-              placeholder="e.g. creatine, multivitamin, vitamin D"
-              style={s.textarea}
-            />
-          </Field>
+          <ChipGroup
+            options={YES_NO_OPTIONS}
+            value={form.takes_supplements}
+            onChange={(takes_supplements) =>
+              update(
+                takes_supplements === 'no'
+                  ? { takes_supplements, current_supplements: 'None' }
+                  : { takes_supplements, current_supplements: form.current_supplements === 'None' ? '' : form.current_supplements }
+              )
+            }
+          />
         </div>
       )
 
-    case 21: {
+    case 'supplement_list':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.current_supplements}
+            onChange={(e) => update({ current_supplements: e.target.value })}
+            placeholder="e.g. creatine 5g, multivitamin, vitamin D 2000 IU"
+            style={s.textarea}
+            aria-label="Supplements you take"
+          />
+        </div>
+      )
+
+    case 'photos': {
       const photosOptional = form.gender === 'female'
       return (
         <div style={s.stepContent}>
-          <h2 style={s.stepTitle}>Progress photos</h2>
           <div style={s.privacyNotice}>
             Please upload clear upper-body progress photos — front, side, and back. These help your
             coach assess posture, muscle development, and changes over time.
@@ -2098,7 +2360,7 @@ function renderStep(
       )
     }
 
-    case 22:
+    case 'review':
       return (
         <OnboardingReview
           form={form}

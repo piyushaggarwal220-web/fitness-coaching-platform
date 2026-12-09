@@ -57,6 +57,7 @@ const ONBOARDING_WIZARD_DRAFT_TTL_MS = 6 * 60 * 60 * 1000
 type OnboardingWizardDraft = {
   userId: string
   step: number
+  questionId?: string
   savedAt: number
   /** Keeps uploaded photo paths across camera remounts / chunk reloads. */
   photoUrls?: SavedPhotoUrls | null
@@ -64,6 +65,7 @@ type OnboardingWizardDraft = {
 
 export type OnboardingWizardDraftState = {
   step: number
+  questionId: string | null
   photoUrls: SavedPhotoUrls | null
 }
 
@@ -97,13 +99,15 @@ function normalizeDraftPhotoUrls(value: unknown): SavedPhotoUrls | null {
 export function saveOnboardingWizardDraft(
   userId: string,
   step: number,
-  photoUrls?: SavedPhotoUrls | null
+  photoUrls?: SavedPhotoUrls | null,
+  questionId?: string | null
 ): void {
   if (typeof window === 'undefined' || !userId) return
   try {
     const payload: OnboardingWizardDraft = {
       userId,
       step,
+      questionId: questionId || undefined,
       savedAt: Date.now(),
       photoUrls: photoUrls ? mergeSavedPhotoUrls(photoUrls) : undefined,
     }
@@ -127,6 +131,7 @@ export function loadOnboardingWizardDraft(userId: string): OnboardingWizardDraft
     if (Date.now() - parsed.savedAt > ONBOARDING_WIZARD_DRAFT_TTL_MS) return null
     return {
       step: parsed.step,
+      questionId: typeof parsed.questionId === 'string' ? parsed.questionId : null,
       photoUrls: normalizeDraftPhotoUrls(parsed.photoUrls),
     }
   } catch {
@@ -148,29 +153,44 @@ export const ONBOARDING_SCREEN_COUNT = 23
 
 /**
  * Day-1 wizard content steps (must-haves for coaching).
- * Lifestyle / recovery / evening free-text / supplements are deferred —
- * coaches can collect later; plan gen accepts nulls for those fields.
- * Step 17 asks whether meals can change, then breakfast and lunch.
- * Hostel and mess meals stay as served. Gym stations (9) and food budget (16) are always asked.
+ * One screen can still hold several fields until the one-question flow renders them alone.
+ * Gym stations (9), food likes, and supplements (20) are always asked.
  */
 export const ONBOARDING_DAY1_CORE_STEPS = [
   0, // Basic info
   1, // About you
   2, // Goals
-  7, // Training setup, including daily activity
-  8, // Training schedule
+  3, // Goal timeline
+  4, // Daily life + night shift
+  5, // Steps + sleep
+  6, // Stress, water, flux
+  7, // Training setup
+  8, // Training schedule + cardio time
   9, // Gym stations / home equipment
   10, // Movement comfort + recent program
   11, // Medical background
+  12, // Pain + medications
   13, // Diet type
   14, // Protein sources
-  15, // Allergies and dislikes
+  15, // Allergies, dislikes, fruits, vegetables, oats, dairy
   16, // Budget & cooking
-  17, // Foods they eat, or the meal that is served
+  17, // Breakfast, lunch, staple, who cooks
   18, // Dinner, snacks, morning drink
   19, // Meal timings
+  20, // Supplements
   21, // Progress photos
   22, // Review / terms
+] as const
+
+export const YES_NO_OPTIONS = [
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' },
+] as const
+
+export const YES_NO_SOMETIMES_OPTIONS = [
+  { value: 'yes', label: 'Yes' },
+  { value: 'sometimes', label: 'Sometimes' },
+  { value: 'no', label: 'No' },
 ] as const
 
 export function getOnboardingWizardSteps(
@@ -187,6 +207,7 @@ export function getWizardIndexForStep(step: number, wizardSteps: number[]): numb
 export const ONBOARDING_SECTIONS = [
   'Basic',
   'Goals',
+  'Lifestyle',
   'Training',
   'Medical',
   'Diet',
@@ -450,7 +471,7 @@ export const WHO_COOKS_OPTIONS = [
   { value: 'self', label: 'I cook' },
   { value: 'family', label: 'Family cooks' },
   { value: 'tiffin', label: 'Tiffin or canteen' },
-  { value: 'pg_hostel', label: 'PG or hostel mess' },
+  { value: 'pg_hostel', label: 'Someone else serves my meals' },
   { value: 'eating_out', label: 'Mostly eating out' },
   { value: 'mix', label: 'A mix' },
 ] as const
@@ -461,13 +482,13 @@ export const FAMILY_DINNER_OPTIONS = [
   { value: 'no', label: 'No, I plate my own dinner' },
 ] as const
 
+/** @deprecated Hostel/fixed path removed from new intakes. */
 export const MEAL_CONTROL_OPTIONS = [
   { value: 'flexible', label: 'I can change what I eat' },
-  { value: 'fixed', label: 'Hostel, PG, dorm, or mess. I eat what is served' },
 ] as const
 
-export function mealsAreFixed(value: string | null | undefined): boolean {
-  return value === 'fixed'
+export function mealsAreFixed(_value: string | null | undefined): boolean {
+  return false
 }
 
 export const EAT_OUT_DAY_OPTIONS = [
@@ -661,6 +682,119 @@ export const PAIN_OPTIONS = [
   { value: 'yes', label: 'Yes, during some exercises' },
 ] as const
 
+/** Tickable medical conditions for intake. Stored as labels in medical_notes. */
+export const MEDICAL_CONDITION_OPTIONS = [
+  { value: 'none', label: 'None' },
+  { value: 'high_bp', label: 'High blood pressure (BP)' },
+  { value: 'low_bp', label: 'Low blood pressure' },
+  { value: 'sciatica', label: 'Sciatica' },
+  { value: 'diabetes_type2', label: 'Diabetes (Type 2)' },
+  { value: 'diabetes_type1', label: 'Diabetes (Type 1)' },
+  { value: 'thyroid', label: 'Thyroid (hypo / hyper)' },
+  { value: 'pcos', label: 'PCOS / PCOD' },
+  { value: 'irregular_periods', label: 'Irregular periods' },
+  { value: 'heart', label: 'Heart condition' },
+  { value: 'asthma', label: 'Asthma / breathing issues' },
+  { value: 'cholesterol', label: 'High cholesterol' },
+  { value: 'gout', label: 'Gout / high uric acid' },
+  { value: 'kidney', label: 'Kidney issues' },
+  { value: 'liver', label: 'Liver issues' },
+  { value: 'acid_reflux', label: 'Acid reflux / GERD' },
+  { value: 'ibs', label: 'IBS / gut issues' },
+  { value: 'anemia', label: 'Anemia / low iron' },
+  { value: 'vitamin_d', label: 'Vitamin D deficiency' },
+  { value: 'arthritis', label: 'Arthritis / joint pain' },
+  { value: 'back_pain', label: 'Chronic back pain' },
+  { value: 'knee_pain', label: 'Chronic knee pain' },
+  { value: 'herniated_disc', label: 'Herniated / slipped disc' },
+  { value: 'scoliosis', label: 'Scoliosis' },
+  { value: 'migraine', label: 'Migraine / chronic headaches' },
+  { value: 'anxiety', label: 'Anxiety' },
+  { value: 'depression', label: 'Depression' },
+  { value: 'insomnia', label: 'Insomnia / sleep disorder' },
+  { value: 'autoimmune', label: 'Autoimmune condition' },
+  { value: 'other', label: 'Other (describe below)' },
+] as const
+
+const MEDICAL_CONDITION_VALUE_SET = new Set(
+  MEDICAL_CONDITION_OPTIONS.map((option) => option.value)
+)
+
+export function medicalConditionLabel(value: string): string {
+  return MEDICAL_CONDITION_OPTIONS.find((option) => option.value === value)?.label ?? value
+}
+
+/** Parse stored medical_notes back into chip values + free text. */
+export function parseMedicalConditionNotes(notes: string): {
+  selected: string[]
+  other: string
+} {
+  const raw = notes.trim()
+  if (!raw) return { selected: [], other: '' }
+  if (/^none$/i.test(raw)) return { selected: ['none'], other: '' }
+
+  const parts = raw
+    .split(/\s*;\s*|\s*\|\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (parts.length === 0) return { selected: [], other: raw }
+
+  const selected: string[] = []
+  const leftover: string[] = []
+  for (const part of parts) {
+    const byValue = MEDICAL_CONDITION_OPTIONS.find(
+      (option) => option.value === part || option.label.toLowerCase() === part.toLowerCase()
+    )
+    if (byValue) {
+      if (!selected.includes(byValue.value)) selected.push(byValue.value)
+      continue
+    }
+    const otherMatch = part.match(/^other:\s*(.+)$/i)
+    if (otherMatch?.[1]) {
+      if (!selected.includes('other')) selected.push('other')
+      leftover.push(otherMatch[1].trim())
+      continue
+    }
+    leftover.push(part)
+  }
+
+  if (selected.length === 0 && leftover.length > 0) {
+    return { selected: ['other'], other: leftover.join('; ') }
+  }
+  return { selected, other: leftover.join('; ') }
+}
+
+export function formatMedicalConditionNotes(selected: string[], other: string): string {
+  const unique = [...new Set(selected.filter((value) => MEDICAL_CONDITION_VALUE_SET.has(value)))]
+  const detail = other.trim()
+  if (unique.includes('none') || unique.length === 0) {
+    if (unique.includes('none') && !detail) return 'None'
+    if (detail) return `Other: ${detail}`
+    return ''
+  }
+  const labels = unique
+    .filter((value) => value !== 'none' && value !== 'other')
+    .map((value) => medicalConditionLabel(value))
+  if (unique.includes('other') || detail) {
+    labels.push(detail ? `Other: ${detail}` : 'Other')
+  }
+  return labels.join('; ')
+}
+
+export function toggleMedicalConditionSelection(
+  current: string[],
+  nextValue: string
+): string[] {
+  if (nextValue === 'none') {
+    return current.includes('none') ? [] : ['none']
+  }
+  const withoutNone = current.filter((value) => value !== 'none')
+  if (withoutNone.includes(nextValue)) {
+    return withoutNone.filter((value) => value !== nextValue)
+  }
+  return [...withoutNone, nextValue]
+}
+
 /** Comfort performing foundational bodyweight / gym patterns. */
 export const MOVEMENT_COMFORT_OPTIONS = [
   { value: 'yes', label: 'Yes, comfortably' },
@@ -698,6 +832,9 @@ export const ONBOARDING_LABELS: Record<string, Record<string, string>> = {
   can_pushup: Object.fromEntries(MOVEMENT_COMFORT_OPTIONS.map((o) => [o.value, o.label])),
   can_pullup: Object.fromEntries(MOVEMENT_COMFORT_OPTIONS.map((o) => [o.value, o.label])),
   whey_protein: Object.fromEntries(WHEY_OPTIONS.map((o) => [o.value, o.label])),
+  oats_ok: Object.fromEntries(YES_NO_SOMETIMES_OPTIONS.map((o) => [o.value, o.label])),
+  dairy_ok: Object.fromEntries(YES_NO_SOMETIMES_OPTIONS.map((o) => [o.value, o.label])),
+  takes_supplements: Object.fromEntries(YES_NO_OPTIONS.map((o) => [o.value, o.label])),
   monthly_food_budget: Object.fromEntries(BUDGET_OPTIONS.map((o) => [o.value, o.label])),
   cooking_ability: Object.fromEntries(COOKING_OPTIONS.map((o) => [o.value, o.label])),
   staple: Object.fromEntries(STAPLE_OPTIONS.map((o) => [o.value, o.label])),
@@ -783,6 +920,12 @@ export const INITIAL_ONBOARDING_FORM: OnboardingFormData = {
   foods_disliked: '',
   previous_diets_failed: '',
   favorite_foods: '',
+  fruits_liked: '',
+  fruits_disliked: '',
+  vegetables_liked: '',
+  vegetables_disliked: '',
+  oats_ok: '',
+  dairy_ok: '',
   diet_custom_notes: '',
   monthly_food_budget: '',
   cooking_ability: '',
@@ -806,6 +949,7 @@ export const INITIAL_ONBOARDING_FORM: OnboardingFormData = {
   timing_lunch: '',
   timing_dinner: '',
   timing_snacks: '',
+  takes_supplements: '',
   current_supplements: '',
   terms_accepted: false,
 }
@@ -984,6 +1128,12 @@ export function formFromProfile(profile: OnboardingProfile): OnboardingFormData 
     foods_disliked: data.diet?.foodsDisliked ?? '',
     previous_diets_failed: data.diet?.previousDietsFailed ?? '',
     favorite_foods: data.diet?.favoriteFoods ?? '',
+    fruits_liked: data.diet?.fruitsLiked ?? '',
+    fruits_disliked: data.diet?.fruitsDisliked ?? '',
+    vegetables_liked: data.diet?.vegetablesLiked ?? '',
+    vegetables_disliked: data.diet?.vegetablesDisliked ?? '',
+    oats_ok: data.diet?.oatsOk ?? '',
+    dairy_ok: data.diet?.dairyOk ?? '',
     diet_custom_notes: data.diet?.customNotes ?? '',
     monthly_food_budget: data.diet?.monthlyFoodBudget ?? '',
     cooking_ability: data.diet?.cookingAbility ?? '',
@@ -1009,6 +1159,9 @@ export function formFromProfile(profile: OnboardingProfile): OnboardingFormData 
     timing_lunch: data.eatingPattern?.timings?.lunch ?? '',
     timing_dinner: data.eatingPattern?.timings?.dinner ?? '',
     timing_snacks: data.eatingPattern?.timings?.snacks ?? '',
+    takes_supplements:
+      data.supplements?.takesSupplements ??
+      (data.supplements?.current && !/^none$/i.test(data.supplements.current.trim()) ? 'yes' : ''),
     current_supplements: data.supplements?.current ?? '',
   }
 }
@@ -1191,6 +1344,12 @@ export function buildOnboardingData(
       foodsDisliked: form.foods_disliked.trim() || null,
       previousDietsFailed: form.previous_diets_failed.trim() || null,
       favoriteFoods: form.favorite_foods.trim() || null,
+      fruitsLiked: form.fruits_liked.trim() || null,
+      fruitsDisliked: form.fruits_disliked.trim() || null,
+      vegetablesLiked: form.vegetables_liked.trim() || null,
+      vegetablesDisliked: form.vegetables_disliked.trim() || null,
+      oatsOk: form.oats_ok || null,
+      dairyOk: form.dairy_ok || null,
       customNotes: form.diet_custom_notes.trim() || null,
       monthlyFoodBudget: form.monthly_food_budget || null,
       cookingAbility: form.cooking_ability || null,
@@ -1201,8 +1360,8 @@ export function buildOnboardingData(
       dinner: form.dinner.trim() || null,
       snacks: form.snacks.trim() || null,
       staple: form.staple || null,
-      mealControl: mealsAreFixed(form.meal_control) ? 'fixed' : form.meal_control === 'flexible' ? 'flexible' : null,
-      whoCooks: mealsAreFixed(form.meal_control) ? 'pg_hostel' : form.who_cooks || null,
+      mealControl: 'flexible',
+      whoCooks: form.who_cooks || null,
       eatOutDays: form.eat_out_days || null,
       eatOutWeekdays:
         form.eat_out_weekdays.length > 0 ? normalizeWeekdayList(form.eat_out_weekdays) : null,
@@ -1225,22 +1384,12 @@ export function buildOnboardingData(
       },
     },
     supplements: {
-      current: form.current_supplements.trim() || null,
+      takesSupplements: form.takes_supplements || null,
+      current:
+        form.takes_supplements === 'no'
+          ? 'None'
+          : form.current_supplements.trim() || null,
     },
-    messMenu: mealsAreFixed(form.meal_control)
-      ? {
-          text: [
-            form.breakfast.trim() ? `Breakfast served: ${form.breakfast.trim()}` : '',
-            form.lunch.trim() ? `Lunch served: ${form.lunch.trim()}` : '',
-            form.dinner.trim() ? `Dinner served: ${form.dinner.trim()}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n'),
-          weekStart: null,
-          photoPath: null,
-          updatedAt: new Date().toISOString(),
-        }
-      : undefined,
   }
 }
 
@@ -1540,7 +1689,7 @@ export function validateOnboardingStep(
       if (!data.workout_duration) return 'Please select workout duration.'
       if (!data.preferred_workout_time) return 'Please select preferred workout time.'
       if (!parseCardioTier(data.cardio_time)) {
-        return 'Please choose how much time you can give to extra cardio.'
+        return 'Please choose how much time you can give to elevated heart-rate cardio.'
       }
       if (!data.workout_split_preference) {
         return 'Please choose a workout split preference (or Decide for me).'
@@ -1596,8 +1745,15 @@ export function validateOnboardingStep(
       }
       return null
     }
-    case 15:
+    case 15: {
+      if (!data.fruits_liked.trim()) return 'List the fruits you like, or write "None".'
+      if (!data.fruits_disliked.trim()) return 'List fruits you do not want, or write "None".'
+      if (!data.vegetables_liked.trim()) return 'List the vegetables you like, or write "None".'
+      if (!data.vegetables_disliked.trim()) return 'List vegetables you do not want, or write "None".'
+      if (!data.oats_ok) return 'Please say whether you eat oats.'
+      if (!data.dairy_ok) return 'Please say whether you take dairy.'
       return null
+    }
     case 16: {
       if (!data.monthly_food_budget.trim()) return 'Scroll to select your monthly food budget.'
       if (options?.confirmedScrollers != null && !confirmedScrollers.has('monthly_food_budget')) {
@@ -1607,25 +1763,17 @@ export function validateOnboardingStep(
       return null
     }
     case 17: {
-      if (!data.meal_control) return 'Please say whether you can change your meals.'
-      const fixed = mealsAreFixed(data.meal_control)
       if (!data.breakfast.trim()) {
-        return fixed
-          ? 'Write what is served for breakfast.'
-          : 'Please describe your typical breakfast, including the usual amount.'
+        return 'Please describe your typical breakfast, including the usual amount.'
       }
       if (!data.lunch.trim()) {
-        return fixed
-          ? 'Write what is served for lunch.'
-          : 'Please describe your typical lunch, including the usual amount.'
+        return 'Please describe your typical lunch, including the usual amount.'
       }
       if (options?.requirePlateDetail !== false) {
         if (!data.staple) return 'Please choose whether you usually eat roti, rice, or both.'
-        if (!fixed && !data.who_cooks) return 'Please say who cooks your meals.'
+        if (!data.who_cooks) return 'Please say who cooks your meals.'
         if (!data.eat_out_days) {
-          return fixed
-            ? 'Please say how many days you eat away from the mess.'
-            : 'Please say how many days you eat out, from a tiffin, or at a canteen.'
+          return 'Please say how many days you eat out, from a tiffin, or at a canteen.'
         }
         const away = Number(data.eat_out_days)
         if (Number.isFinite(away) && away > 0 && (data.eat_out_weekdays ?? []).length !== away) {
@@ -1639,7 +1787,7 @@ export function validateOnboardingStep(
       if (!data.snacks.trim()) return 'Please describe your snacks (or write "None").'
       if (options?.requirePlateDetail !== false) {
         if (!data.morning_drink.trim()) return 'Describe your morning drink, or write "None".'
-        if (!mealsAreFixed(data.meal_control) && !data.family_dinner) {
+        if (!data.family_dinner) {
           return 'Please say whether dinner is a shared family plate.'
         }
       }
@@ -1673,7 +1821,10 @@ export function validateOnboardingStep(
       return null
     }
     case 20: {
-      if (!data.current_supplements.trim()) return 'Please list supplements or write "None".'
+      if (!data.takes_supplements) return 'Please say whether you take any supplements.'
+      if (data.takes_supplements === 'yes' && data.current_supplements.trim().length < 2) {
+        return 'List the supplements you take.'
+      }
       return null
     }
     case 21: {
@@ -1698,9 +1849,10 @@ export function validateOnboardingStep(
 export function getSectionForStep(step: number): (typeof ONBOARDING_SECTIONS)[number] {
   if (step <= 1) return 'Basic'
   if (step <= 3) return 'Goals'
+  if (step <= 6) return 'Lifestyle'
   if (step <= 10) return 'Training'
   if (step <= 12) return 'Medical'
-  if (step <= 16) return 'Diet'
+  if (step <= 16 || step === 20) return 'Diet'
   if (step <= 19) return 'Eating'
   if (step === 21) return 'Photos'
   return 'Review'
@@ -1850,6 +2002,12 @@ export function buildReviewSections(
         { label: 'Whey protein', value: getOnboardingLabel('whey_protein', form.whey_protein) },
         { label: 'Food allergies', value: form.food_allergies.trim() || 'None' },
         { label: 'Foods disliked', value: form.foods_disliked.trim() || 'None' },
+        { label: 'Fruits liked', value: form.fruits_liked.trim() || 'Not set' },
+        { label: 'Fruits disliked', value: form.fruits_disliked.trim() || 'Not set' },
+        { label: 'Vegetables liked', value: form.vegetables_liked.trim() || 'Not set' },
+        { label: 'Vegetables disliked', value: form.vegetables_disliked.trim() || 'Not set' },
+        { label: 'Oats', value: getOnboardingLabel('oats_ok', form.oats_ok) || 'Not set' },
+        { label: 'Dairy', value: getOnboardingLabel('dairy_ok', form.dairy_ok) || 'Not set' },
         { label: 'Favorite foods', value: form.favorite_foods.trim() || 'Not set' },
         { label: 'Previous diets that failed', value: form.previous_diets_failed.trim() || 'Not set' },
         { label: 'Monthly food budget', value: getOnboardingLabel('monthly_food_budget', form.monthly_food_budget) },
@@ -1868,14 +2026,6 @@ export function buildReviewSections(
         { label: 'Dinner', value: form.dinner.trim() || 'Not set' },
         { label: 'Snacks', value: form.snacks.trim() || 'Not set' },
         { label: 'Staple', value: getOnboardingLabel('staple', form.staple) || 'Not set' },
-        {
-          label: 'Main meals',
-          value: mealsAreFixed(form.meal_control)
-            ? 'Served. Hostel, PG, dorm, or mess'
-            : form.meal_control === 'flexible'
-              ? 'Can change'
-              : 'Not set',
-        },
         { label: 'Who cooks', value: getOnboardingLabel('who_cooks', form.who_cooks) || 'Not set' },
         { label: 'Eat out / tiffin days', value: form.eat_out_days ? `${form.eat_out_days} days` : 'Not set' },
         { label: 'Eat-out days', value: formatWeekdays(form.eat_out_weekdays) },
@@ -1899,6 +2049,10 @@ export function buildReviewSections(
     {
       title: 'Supplements',
       items: [
+        {
+          label: 'Takes supplements',
+          value: getOnboardingLabel('takes_supplements', form.takes_supplements) || 'Not set',
+        },
         { label: 'Current supplements', value: form.current_supplements.trim() || 'None' },
       ],
     },
@@ -1980,6 +2134,12 @@ export const REVIEW_LABEL_STEP: Record<string, number> = {
   'Whey protein': 14,
   'Food allergies': 15,
   'Foods disliked': 15,
+  'Fruits liked': 15,
+  'Fruits disliked': 15,
+  'Vegetables liked': 15,
+  'Vegetables disliked': 15,
+  Oats: 15,
+  Dairy: 15,
   'Favorite foods': 16,
   'Previous diets that failed': 15,
   'Monthly food budget': 16,
@@ -1990,7 +2150,6 @@ export const REVIEW_LABEL_STEP: Record<string, number> = {
   Dinner: 18,
   Snacks: 18,
   Staple: 17,
-  'Main meals': 17,
   'Who cooks': 17,
   'Eat out / tiffin days': 17,
   'Eat-out days': 17,
@@ -2001,6 +2160,7 @@ export const REVIEW_LABEL_STEP: Record<string, number> = {
   'Lunch time': 19,
   'Dinner time': 19,
   'Snack time': 19,
+  'Takes supplements': 20,
   'Current supplements': 20,
   Front: 21,
   Side: 21,

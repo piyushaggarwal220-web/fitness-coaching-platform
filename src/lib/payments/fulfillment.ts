@@ -360,24 +360,8 @@ async function recordCapturedPaymentRecord(
         }
       }
 
-      const racedTokenValid =
-        Boolean(racedPurchase.claim_token_hash) &&
-        Boolean(racedPurchase.claim_token_expires_at) &&
-        new Date(racedPurchase.claim_token_expires_at!).getTime() > Date.now()
-
-      if (racedTokenValid) {
-        // Keep the original claim link alive after verify/webhook race.
-        return {
-          purchaseId: racedPurchase.id,
-          claimToken: null,
-          alreadyClaimed: false,
-          customerEmail: racedPurchase.customer_email || email,
-          customerName: racedPurchase.customer_name || name || null,
-          planSlug: racedPurchase.plan_slug,
-          razorpayPaymentId: racedPurchase.razorpay_payment_id,
-        }
-      }
-
+      // Browser verify lost the race with the webhook. Mint a fresh setup token so
+      // the buyer still lands on the password screen, not the Razorpay receipt form.
       const refreshToken = createClaimToken()
       const { data: updated, error: updateError } = await admin
         .from('purchases')

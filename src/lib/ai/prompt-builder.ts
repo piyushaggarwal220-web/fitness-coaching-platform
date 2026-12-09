@@ -452,7 +452,6 @@ function buildOnboardingSection(data: OnboardingData | null | undefined): string
     const plate = [
       ep.staple?.trim() ? `staple ${ep.staple}` : null,
       ep.whoCooks?.trim() ? `who cooks ${ep.whoCooks}` : null,
-      ep.mealControl === 'fixed' ? 'main meals are served and cannot be changed' : ep.mealControl === 'flexible' ? 'main meals can be changed' : null,
       ep.eatOutDays?.trim() ? `eat-out or tiffin days per week ${ep.eatOutDays}` : null,
       ep.eatOutWeekdays?.length ? `those days are ${ep.eatOutWeekdays.join(', ')}` : null,
       ep.morningDrink?.trim() ? `morning drink ${ep.morningDrink}` : null,
@@ -465,13 +464,7 @@ function buildOnboardingSection(data: OnboardingData | null | undefined): string
       lines.push('They uploaded a photo of one normal meal. Stay with foods they wrote above. Do not invent a different cuisine from the photo path.')
     }
   }
-  const mess = data.messMenu
-  if (mess?.text?.trim()) {
-    lines.push(
-      `FIXED MESS MENU for the week of ${mess.weekStart ?? 'this week'} (PG, hostel, or canteen). Copy these served meals. Do not replace them with a home-cooked chart. A small bought snack is the only change allowed.`
-    )
-    lines.push(mess.text.trim())
-  }
+  // Older intakes may still have a mess menu on file. Prefer the meals they wrote as changeable food.
   if (data.supplements?.current) {
     lines.push(`Current supplements: ${data.supplements.current}`)
   }
@@ -571,20 +564,14 @@ export function buildDietHardConstraintsSection(profile: OnboardingProfile): str
   if (diet?.cookingAbility?.trim()) {
     lines.push(`- Cooking ability: ${diet.cookingAbility.trim()} — match meal complexity.`)
   }
-  if (data?.eatingPattern?.mealControl === 'fixed' || data?.eatingPattern?.whoCooks === 'pg_hostel') {
-    const away = (data.eatingPattern?.eatOutWeekdays ?? []).filter(Boolean)
-    lines.push(
-      '- FIXED SERVED MEALS: breakfast, lunch, and dinner are whatever the hostel, PG, dorm, or mess serves. Copy those meals as written. Do not change the food or the portion. Do not replace them with a home-cooked menu.'
-    )
-    lines.push(
-      away.length > 0
-        ? `- On ${away.join(', ')} they eat away from the mess. Those days can use the outside meal. Every other day keeps the served meals.`
-        : '- Every day keeps the served breakfast, lunch, and dinner.'
-    )
-    lines.push(
-      '- If calories are short or high, change only a snack or a small item they can buy, such as fruit, curd, roasted chana, or whey when they use whey.'
-    )
+  if (diet?.fruitsLiked?.trim()) lines.push(`- Fruits they like: ${diet.fruitsLiked.trim()}`)
+  if (diet?.fruitsDisliked?.trim()) lines.push(`- Fruits they do not want: ${diet.fruitsDisliked.trim()}`)
+  if (diet?.vegetablesLiked?.trim()) lines.push(`- Vegetables they like: ${diet.vegetablesLiked.trim()}`)
+  if (diet?.vegetablesDisliked?.trim()) {
+    lines.push(`- Vegetables they do not want: ${diet.vegetablesDisliked.trim()}`)
   }
+  if (diet?.oatsOk?.trim()) lines.push(`- Oats: ${diet.oatsOk.trim()}`)
+  if (diet?.dairyOk?.trim()) lines.push(`- Dairy (milk, curd, paneer unless allergic): ${diet.dairyOk.trim()}`)
   if (diet?.previousDietsFailed?.trim()) {
     lines.push(`- Previous diets that failed (never repeat): ${diet.previousDietsFailed.trim()}`)
   }

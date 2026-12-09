@@ -169,6 +169,14 @@ export type OnboardingData = {
     allergies?: string | null
     foodsDisliked?: string | null
     favoriteFoods?: string | null
+    fruitsLiked?: string | null
+    fruitsDisliked?: string | null
+    vegetablesLiked?: string | null
+    vegetablesDisliked?: string | null
+    /** yes | no | sometimes */
+    oatsOk?: string | null
+    /** yes | no | sometimes */
+    dairyOk?: string | null
     monthlyFoodBudget?: string | null
     cookingAbility?: string | null
     /** Free-text exceptions when chip/weekday options don't fit. */
@@ -185,7 +193,7 @@ export type OnboardingData = {
     snacks?: string | null
     /** rice | roti | both */
     staple?: string | null
-    /** flexible | fixed. Fixed means hostel, PG, dorm, or mess food cannot be changed. */
+    /** Kept for older intakes. New intakes no longer ask hostel/fixed. */
     mealControl?: 'flexible' | 'fixed' | null
     /** self | family | tiffin | pg_hostel | eating_out | mix */
     whoCooks?: string | null
@@ -223,6 +231,8 @@ export type OnboardingData = {
     updatedAt?: string | null
   }
   supplements?: {
+    /** yes | no. Null on older intakes that only had a free-text list. */
+    takesSupplements?: string | null
     current?: string | null
   }
 }
@@ -394,6 +404,14 @@ export type OnboardingFormData = {
   foods_disliked: string
   previous_diets_failed: string
   favorite_foods: string
+  fruits_liked: string
+  fruits_disliked: string
+  vegetables_liked: string
+  vegetables_disliked: string
+  /** yes | no | sometimes */
+  oats_ok: string
+  /** yes | no | sometimes */
+  dairy_ok: string
   diet_custom_notes: string
   monthly_food_budget: string
   cooking_ability: string
@@ -403,7 +421,7 @@ export type OnboardingFormData = {
   snacks: string
   staple: string
   who_cooks: string
-  /** flexible | fixed. Fixed meals are served and cannot be changed. */
+  /** Kept for older drafts. New intakes leave this empty. */
   meal_control: string
   eat_out_days: string
   eat_out_weekdays: string[]
@@ -422,6 +440,8 @@ export type OnboardingFormData = {
   timing_lunch: string
   timing_dinner: string
   timing_snacks: string
+  /** yes | no */
+  takes_supplements: string
   current_supplements: string
   terms_accepted: boolean
 }

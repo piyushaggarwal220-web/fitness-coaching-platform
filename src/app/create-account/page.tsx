@@ -9,7 +9,11 @@ import { clientColors as colors, spacing, radius } from '@/lib/design-tokens'
 import { isLeakedPasswordAuthError } from '@/lib/auth-password-errors'
 import { PasswordInput } from '@/components/ui/PasswordInput'
 import { resolveMarketingBaseUrl } from '@/lib/admin/portal-urls'
-import { clearPendingCheckout } from '@/lib/payments/razorpay-return'
+import {
+  clearPendingCheckout,
+  clearSetupHandoff,
+  readSetupHandoff,
+} from '@/lib/payments/razorpay-return'
 
 const supabase = createClient()
 const marketingBaseUrl = resolveMarketingBaseUrl()
@@ -30,8 +34,8 @@ function CreateAccountForm() {
   const [lookingUp, setLookingUp] = useState(true)
   const [error, setError] = useState('')
   const [accountReady, setAccountReady] = useState(false)
-  // The setup cookie decides the mode. Without it, the page shows the receipt form.
-  const [mode, setMode] = useState<'token' | 'receipt'>('receipt')
+  // Cookie = password-only. Handoff = password-only from this checkout. Receipt = last-resort form.
+  const [mode, setMode] = useState<'token' | 'handoff' | 'receipt'>('receipt')
   const signInHref = '/login?setup=1'
   const forgotHref = '/forgot-password'
 
@@ -51,6 +55,25 @@ function CreateAccountForm() {
     }
 
     let cancelled = false
+    const applyLookup = (data: {
+      customerEmail?: string
+      customerName?: string
+      planName?: string
+      planSlug?: string
+      alreadyClaimed?: boolean
+    }) => {
+      setEmail(data.customerEmail ?? '')
+      setName(data.customerName ?? '')
+      setPlanName(data.planName ?? '')
+      setPlanSlug(typeof data.planSlug === 'string' ? data.planSlug : '')
+      if (data.alreadyClaimed) {
+        setAccountReady(true)
+        clearSetupHandoff()
+        return true
+      }
+      return false
+    }
+
     const run = async () => {
       setError('')
       try {
@@ -61,24 +84,43 @@ function CreateAccountForm() {
         })
         const data = await res.json().catch(() => ({}))
         if (cancelled) return
-        // No setup cookie: this is a receipt visit, not an error.
+
+        if (res.ok && data.success) {
+          if (applyLookup(data)) return
+          setMode('token')
+          clearSetupHandoff()
+          return
+        }
+
+        // No setup cookie: recover from the same-browser checkout handoff.
         if (res.status === 404 && data.code === 'no_claim') {
+          const handoff = readSetupHandoff()
+          if (handoff) {
+            const handoffRes = await fetch('/api/payment/claim-lookup', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: handoff.email, paymentId: handoff.paymentId }),
+            })
+            const handoffData = await handoffRes.json().catch(() => ({}))
+            if (cancelled) return
+            if (handoffRes.ok && handoffData.success) {
+              setPaymentId(handoff.paymentId)
+              if (applyLookup({
+                ...handoffData,
+                customerEmail: handoffData.customerEmail || handoff.email,
+                customerName: handoffData.customerName || handoff.name || '',
+              })) {
+                return
+              }
+              setMode('handoff')
+              return
+            }
+          }
           setMode('receipt')
           return
         }
-        if (!res.ok || !data.success) {
-          throw new Error(data.error ?? 'This setup link is invalid')
-        }
-        if (cancelled) return
-        setEmail(data.customerEmail ?? '')
-        setName(data.customerName ?? '')
-        setPlanName(data.planName ?? '')
-        setPlanSlug(typeof data.planSlug === 'string' ? data.planSlug : '')
-        if (data.alreadyClaimed) {
-          setAccountReady(true)
-          return
-        }
-        setMode('token')
+
+        throw new Error(data.error ?? 'This setup link is invalid')
       } catch (err) {
         if (cancelled) return
         setError(err instanceof Error ? err.message : 'Setup link lookup failed')
@@ -128,6 +170,8 @@ function CreateAccountForm() {
         }
         throw new Error(raw)
       }
+
+      clearSetupHandoff()
 
       if (data.needsLogin) {
         window.location.replace(data.redirectTo ?? '/login?linked=1')
@@ -236,7 +280,7 @@ function CreateAccountForm() {
               </>
             )}
 
-            {mode === 'token' && email && (
+            {(mode === 'token' || mode === 'handoff') && email && (
               <p style={styles.hint}>Creating account for <strong>{email}</strong></p>
             )}
 
@@ -284,7 +328,7 @@ function CreateAccountForm() {
 
         {!accountReady && (
         <p style={styles.footer}>
-          {mode === 'token' ? (
+          {mode === 'token' || mode === 'handoff' ? (
             <>
               Lost your link?{' '}
               <button type="button" style={styles.textBtn} onClick={() => setMode('receipt')}>

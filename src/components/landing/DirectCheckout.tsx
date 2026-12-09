@@ -161,6 +161,12 @@ export function DirectCheckout({
             content_type: 'product',
           })
         }
+        const { rememberSetupHandoff } = await import('@/lib/payments/razorpay-return')
+        rememberSetupHandoff({
+          email: email.trim(),
+          paymentId: payload.razorpay_payment_id,
+          name: name.trim(),
+        })
         window.location.replace(verifyData.redirectTo ?? '/create-account')
       }
 

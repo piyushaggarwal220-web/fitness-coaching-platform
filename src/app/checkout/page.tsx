@@ -65,6 +65,7 @@ import {
  clearPendingCheckout,
  razorpayCallbackUrl,
  rememberPendingCheckout,
+ rememberSetupHandoff,
 } from '@/lib/payments/razorpay-return';
 
 const supabase = createClient();
@@ -827,6 +828,11 @@ function CheckoutForm() {
  await new Promise((resolve) => setTimeout(resolve, 500));
  }
 
+ rememberSetupHandoff({
+   email,
+   paymentId: payload.razorpay_payment_id,
+   name,
+ })
  continueAfterPayment(verifyData.redirectTo ?? '/create-account');
  };
 
