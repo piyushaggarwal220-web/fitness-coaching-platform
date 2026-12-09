@@ -106,6 +106,13 @@ assert.match(autoReplySrc, /checkin_type === 'mid_week'/)
 assert.match(autoReplySrc, /generateMidWeekAnalysis/)
 assert.doesNotMatch(autoReplySrc, /midweek_in_weekly/)
 assert.doesNotMatch(autoReplySrc, /usesHumanCoach/)
+// Mid-week / weekly auto-replies must post into client chat for every coach, including Piyush.
+assert.match(autoReplySrc, /postCoachCheckinFeedbackToChat/)
+assert.doesNotMatch(autoReplySrc, /coachIdHasClientChat/)
+assert.match(
+  autoReplySrc,
+  /checkin\.checkin_type === 'mid_week' \? 'mid_week' : 'weekly'/
+)
 
 const draftSrc = readFileSync(join(root, 'src/lib/ai/weekly-plan-draft.ts'), 'utf8')
 assert.match(draftSrc, /loadSameWeekMidWeekCheckin/)

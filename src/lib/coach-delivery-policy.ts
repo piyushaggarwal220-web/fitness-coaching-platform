@@ -9,7 +9,7 @@ export const RAKSHIT_COACH_ID = 'c0e44f5c-28c6-4a93-8a2f-d7ed69172b2a'
 /**
  * Coaches who own ongoing delivery manually (weekly replies, publish from queue).
  * Piyush is fully automatic except phone calls and unread coach chats.
- * Mid-week check-ins are not auto-replied; they feed Sunday's next-week plan.
+ * Mid-week check-ins get a short auto-reply in chat; they also feed Sunday's next-week plan.
  */
 const MANUAL_PLAN_DELIVERY_COACH_IDS = new Set<string>()
 
