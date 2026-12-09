@@ -10,7 +10,9 @@ import {
 import {
   applyCoachDietEditsToText,
   coachEditFollowthroughHint,
+  coachFoodInclusionMissHint,
   homeWorkoutEditMissHint,
+  setReductionMissHint,
   unchangedPlanRevisionHint,
 } from '@/lib/ai/coach-edit-followthrough'
 import { LIMITS, MODELS, PLAN_GENERATION_TEMPERATURE } from '@/lib/ai/config'
@@ -281,7 +283,7 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
       ? '- Discard the current draft entirely. Use client profile/context only.'
       : isModify
         ? source === 'coach'
-          ? '- The CURRENT PLAN below is the base template. Change whatever the coach instruction (and standing coach requests) require — exactly. Keep everything else the same.'
+          ? '- The CURRENT PLAN below is the base template. Change whatever the coach instruction (and standing coach requests) require — exactly. A meal or exercise the coach renamed is a change on every day. Keep everything else the same.'
           : '- The CURRENT PLAN below is the base template. Change only what the instruction, standing coach requests, or Hard Constraints require; keep everything else the same.'
         : '- Use the current plan below only as background (foods they eat, exercises they use, schedule). Rewrite the full section applying the instruction.',
     '- APPLY THE INSTRUCTION EXACTLY. If the coach names foods, exercises, days, or a step count, those must appear in the output as asked.',
@@ -637,9 +639,19 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
         source === 'coach' && input.section === 'workout'
           ? homeWorkoutEditMissHint(instruction, revisedText)
           : null
+      const foodMiss =
+        source === 'coach' && input.section === 'nutrition'
+          ? coachFoodInclusionMissHint(instruction, revisedText)
+          : null
+      const setMiss =
+        source === 'coach' && input.section === 'workout'
+          ? setReductionMissHint(instruction, currentText, revisedText)
+          : null
       const followthrough =
         unchanged ??
         homeMiss ??
+        foodMiss ??
+        setMiss ??
         coachEditFollowthroughHint(
           input.section,
           [standingBlock, instruction].filter(Boolean).join('\n'),
@@ -650,7 +662,7 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
           dietRetryHint = followthrough
           continue
         }
-        if (unchanged || homeMiss) {
+        if (unchanged || homeMiss || foodMiss || setMiss) {
           throw new ClaudeResponseError(followthrough)
         }
       }

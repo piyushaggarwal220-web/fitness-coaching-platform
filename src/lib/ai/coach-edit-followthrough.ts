@@ -244,6 +244,54 @@ function compactPlanText(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 
+const INCLUSION_FOODS: { label: string; mention: RegExp; plan: RegExp }[] = [
+  { label: 'curd', mention: /\b(curd|dahi)\b/i, plan: /\b(curd|dahi)\b/i },
+  { label: 'egg whites', mention: /\begg whites?\b/i, plan: /\begg whites?\b/i },
+  { label: 'poha', mention: /\bpoha\b/i, plan: /\bpoha\b/i },
+  { label: 'upma', mention: /\bupma\b/i, plan: /\bupma\b/i },
+  { label: 'jowar bhakri', mention: /\b(jowar|jwar|bhakri|bhakari|bakri)\b/i, plan: /\b(jowar|jwar|bhakri|bhakari|bakri)\b/i },
+  { label: 'roti', mention: /\b(roti|chapati|chapatti)\b/i, plan: /\b(roti|chapati|chapatti)\b/i },
+  { label: 'cucumber', mention: /\bcucumbers?\b/i, plan: /\bcucumbers?\b/i },
+  { label: 'banana', mention: /\bbananas?\b/i, plan: /\bbananas?\b/i },
+  { label: 'dry fruits', mention: /\bdry fruits?\b/i, plan: /\bdry fruits?\b/i },
+  { label: 'sabzi', mention: /\b(sabzi|sabji|subzi|subji)\b/i, plan: /\b(sabzi|sabji|subzi|subji)\b/i },
+]
+
+/** Drop "remove chana, add curd" so the removed food is not required in the new plan. */
+function instructionWithoutRemovals(instruction: string): string {
+  return instruction
+    .replace(/\b(?:do not|don't|dont)\s+add\b[^.]{0,40}/gi, ' ')
+    .replace(
+      /\b(?:remove|drop|cut out|eliminate|avoid|without|no more)\b[^.]{0,80}?(?=,?\s*\b(?:add|use|eats?|with|keep|for|and can)\b|$)/gi,
+      ' '
+    )
+}
+
+/** Foods the coach told the editor to use, which the rewrite left out. */
+export function coachFoodInclusionMissHint(instruction: string, revised: string): string | null {
+  const ask = instructionWithoutRemovals(instruction)
+  const missing = INCLUSION_FOODS.filter((food) => food.mention.test(ask) && !food.plan.test(revised)).map(
+    (food) => food.label
+  )
+  if (/\boptions?\b/i.test(ask) && !/\boption\b/i.test(revised)) missing.push('named options')
+  if (missing.length === 0) return null
+  return `The instruction named ${missing.join(', ')}. Put each of those into the meals. Do not keep the old plate.`
+}
+
+function totalSetCount(text: string): number {
+  let total = 0
+  for (const match of text.matchAll(/\b(\d+)\s*sets?\b/gi)) total += Number(match[1])
+  return total
+}
+
+/** "Reduce the sets" came back with the same or higher set count. */
+export function setReductionMissHint(instruction: string, current: string, revised: string): string | null {
+  if (!/\b(reduce|fewer|lower|decrease|cut)\b/i.test(instruction) || !/\bsets?\b/i.test(instruction)) return null
+  if (!current.trim() || !revised.trim()) return null
+  if (totalSetCount(revised) < totalSetCount(current)) return null
+  return 'The instruction said to reduce sets. Lower the set count on the main exercises. Do not return the same set numbers.'
+}
+
 /** The model handed back the plan it was given. */
 export function unchangedPlanRevisionHint(current: string, revised: string): string | null {
   if (!current.trim() || !revised.trim()) return null

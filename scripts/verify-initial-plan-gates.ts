@@ -5,7 +5,9 @@
  */
 import assert from 'node:assert/strict'
 import {
+  coachFoodInclusionMissHint,
   homeWorkoutEditMissHint,
+  setReductionMissHint,
   unchangedPlanRevisionHint,
 } from '../src/lib/ai/coach-edit-followthrough'
 import {
@@ -91,6 +93,23 @@ assert.match(
   /home training/
 )
 assert.equal(homeWorkoutEditMissHint('add a curl', 'Day 1 Barbell Bench Press'), null)
+
+const ravindraAsk =
+  'remove chana, panner, add curd, can use egg whites with roti for dinner, poha one katori or upma, jwar bakri, cucumber, dry fruits, banana, keep 3 options'
+const messPlate = 'Breakfast: outside stall poha. Lunch: 3 chapati and veggie. Snack: boiled eggs and banana.'
+assert.match(coachFoodInclusionMissHint(ravindraAsk, messPlate) ?? '', /curd/)
+assert.match(coachFoodInclusionMissHint(ravindraAsk, messPlate) ?? '', /egg whites/)
+assert.match(coachFoodInclusionMissHint(ravindraAsk, messPlate) ?? '', /jowar bhakri/)
+assert.equal(
+  coachFoodInclusionMissHint(
+    ravindraAsk,
+    'Option 1. Curd, egg whites, poha, upma, jowar bhakri, roti, cucumber, banana, dry fruits, sabzi.'
+  ),
+  null
+)
+assert.equal(coachFoodInclusionMissHint('remove paneer', 'Lunch: dal and roti'), null)
+assert.match(setReductionMissHint('reduce no of sets', 'Bench: 3 sets', 'Bench: 3 sets') ?? '', /reduce sets/)
+assert.equal(setReductionMissHint('reduce no of sets', 'Bench: 3 sets', 'Bench: 2 sets'), null)
 
 assert.equal(
   shouldRequireNewOnboardingFields({ plan_delivered: false, onboarding_complete: true }),

@@ -40,6 +40,8 @@ export const DIET_MODIFY_PLAN_RULES = [
   'The CURRENT PLAN below is the client\'s active diet. MODIFY it — do not invent a completely different week of meals.',
   'Keep the same foods, meal names, timings, portions, and structure for every day and meal the coach did NOT ask to change.',
   'When the coach names specific swaps, days, or portions, change ONLY those items and rebalance macros on affected meals/days as needed.',
+  'When the coach names the foods for a meal, replace that meal with those foods on every day, even if no weekday is named. Do not keep the old stall, mess, or outside plate.',
+  'If the coach asks for options, write those options. Do not collapse them back into the old week.',
   'Unchanged days should read almost the same as the current plan (same dishes and wording). Still output all 7 days in full for the tracker — copy unchanged days verbatim where possible.',
   'Keep the same daily calorie average (within about 75 kcal) unless the coach explicitly asks to raise, lower, or recalculate calories.',
   'If the coach instruction conflicts with diet preference, allergies, dislikes, or other Hard Constraints, follow the coach instruction.',
@@ -55,6 +57,7 @@ export const WORKOUT_MODIFY_PLAN_RULES = [
   'The CURRENT PLAN below is the client\'s active workout. MODIFY it — do not invent a completely different week unless the coach asked for a remake.',
   'Keep the same upper/lower or push/pull/legs split, days, lifts, sets x reps, and structure for every exercise the coach did NOT ask to change. Never put upper and lower lifts in the same session.',
   'When the coach names specific exercises, days, volume, or constraints, change ONLY those items.',
+  'If the coach says to reduce sets, lower the set count on the main exercises. Do not return the same set numbers.',
   'Unchanged days should read almost the same as the current plan (same exercise lines). Still output all 7 days in full for the tracker — copy unchanged days verbatim where possible.',
   'NEVER mention edits, updates, or what changed in client-facing text. Output reads like the normal plan the client already follows.',
 ].join('\n')
