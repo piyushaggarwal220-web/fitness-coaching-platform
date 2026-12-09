@@ -119,6 +119,19 @@ async function repairOrphanDeliveredPlan(
     }
   }
 
+  try {
+    const { ensurePiyushInitialPlanChatMessage } = await import('@/lib/piyush-initial-plan-chat')
+    const chat = await ensurePiyushInitialPlanChatMessage(admin, {
+      clientId: input.clientId,
+      coachId: input.coachId,
+    })
+    if (chat.error) {
+      console.error('[piyush-initial-plan] orphan repair chat message failed:', chat.error)
+    }
+  } catch (err) {
+    console.error('[piyush-initial-plan] orphan repair chat message failed:', err)
+  }
+
   return {
     clientId: input.clientId,
     name: input.name,

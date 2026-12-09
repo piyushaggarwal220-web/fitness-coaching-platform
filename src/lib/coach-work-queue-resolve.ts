@@ -272,6 +272,23 @@ export async function resolveWorkQueueTask(
         })
         if (activateError) return { ok: false, resolved: false, error: activateError }
         try {
+          const { isAutoDeliveryCoach } = await import('@/lib/coach-delivery-policy')
+          if (isAutoDeliveryCoach(plan.coach_id ?? coachId)) {
+            const { ensurePiyushInitialPlanChatMessage } = await import(
+              '@/lib/piyush-initial-plan-chat'
+            )
+            const chat = await ensurePiyushInitialPlanChatMessage(admin, {
+              clientId: plan.client_id,
+              coachId: plan.coach_id ?? coachId,
+            })
+            if (chat.error) {
+              console.error('[work-queue-resolve] initial plan chat message failed:', chat.error)
+            }
+          }
+        } catch (err) {
+          console.error('[work-queue-resolve] initial plan chat message failed:', err)
+        }
+        try {
           const { ensureWeeklyCallForClient } = await import('@/lib/weekly-call-schedule')
           await ensureWeeklyCallForClient(admin, plan.client_id)
         } catch (err) {

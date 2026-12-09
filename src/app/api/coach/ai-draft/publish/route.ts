@@ -78,6 +78,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, alreadyActive: true, planId: plan.id })
   }
 
+  const { data: priorDelivered } = await admin
+    .from('plans')
+    .select('id')
+    .eq('client_id', clientId)
+    .not('delivered_at', 'is', null)
+    .neq('id', plan.id)
+    .limit(1)
+    .maybeSingle()
+
   const { error: activateError } = await activatePlan(
     admin,
     {
@@ -91,6 +100,27 @@ export async function POST(request: Request) {
 
   if (activateError) {
     return NextResponse.json({ success: false, error: activateError }, { status: 422 })
+  }
+
+  // First coaching delivery for auto coaches: plan-ready note in chat (WhatsApp may be down).
+  if (!priorDelivered) {
+    try {
+      const { isAutoDeliveryCoach } = await import('@/lib/coach-delivery-policy')
+      if (isAutoDeliveryCoach(plan.coach_id)) {
+        const { ensurePiyushInitialPlanChatMessage } = await import(
+          '@/lib/piyush-initial-plan-chat'
+        )
+        const chat = await ensurePiyushInitialPlanChatMessage(admin, {
+          clientId: plan.client_id,
+          coachId: plan.coach_id,
+        })
+        if (chat.error) {
+          console.error('[ai-draft/publish] initial plan chat message failed:', chat.error)
+        }
+      }
+    } catch (err) {
+      console.error('[ai-draft/publish] initial plan chat message failed:', err)
+    }
   }
 
   // Belt-and-suspenders: body checkinId covers drafts whose META was already stripped.

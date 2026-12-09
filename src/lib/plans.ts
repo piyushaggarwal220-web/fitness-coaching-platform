@@ -354,30 +354,11 @@ export async function activatePlan(
       nextNutrition: fullPlan.nutrition_plan,
       reason: lockedEdit ? 'plan_edit' : meta.checkinId ? 'checkin' : 'publish',
     })
-  } else if (!options?.digitalAutoPublish) {
-    // First coaching delivery for auto coaches: always post plan-ready note in
-    // coach chat (orphan repair, work-queue publish, coach Publish — not only
-    // deliverPiyushInitialPlan). WhatsApp outages must not hide this.
-    try {
-      const { isAutoDeliveryCoach } = await import('@/lib/coach-delivery-policy')
-      if (isAutoDeliveryCoach(plan.coach_id)) {
-        const { ensurePiyushInitialPlanChatMessage } = await import(
-          '@/lib/piyush-initial-plan-chat'
-        )
-        const chat = await ensurePiyushInitialPlanChatMessage(supabase, {
-          clientId: plan.client_id,
-          coachId: plan.coach_id,
-        })
-        if (chat.error) {
-          console.error('[activatePlan] initial plan chat message failed:', chat.error)
-        }
-      }
-    } catch (err) {
-      console.error('[activatePlan] initial plan chat message failed:', err)
-    }
   }
 
   // No client can book a coach call. Open requests are closed by the weekly-call job.
+  // Initial plan-ready coach-chat note: do NOT post from here — plans.ts is imported
+  // by client components. Server callers use ensurePiyushInitialPlanChatMessage.
 
   return { error: null }
 }
