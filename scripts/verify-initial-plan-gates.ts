@@ -16,6 +16,8 @@ import {
   profileBlocksAiPlanWork,
 } from '../src/lib/complexity/input-guards'
 import {
+  INITIAL_ONBOARDING_FORM,
+  nightShiftHardConstraint,
   shouldRequireNewOnboardingFields,
   validateOnboardingAnswersForProfile,
   validateOnboardingStep,
@@ -154,5 +156,28 @@ assert.equal(
   } as OnboardingProfile),
   null
 )
+
+const dailyLife = {
+  ...INITIAL_ONBOARDING_FORM,
+  occupation: 'shift_work',
+  work_school_schedule: 'Rotating plant shifts',
+  activity_level: 'lightly_active',
+}
+assert.match(validateOnboardingStep(4, dailyLife) ?? '', /night shift/)
+assert.match(
+  validateOnboardingStep(4, { ...dailyLife, night_shift: 'yes' }) ?? '',
+  /night shift hours/
+)
+assert.equal(
+  validateOnboardingStep(4, {
+    ...dailyLife,
+    night_shift: 'yes',
+    night_shift_hours: '10pm to 6am. I sleep 8am to 3pm.',
+  }),
+  null
+)
+assert.equal(validateOnboardingStep(4, dailyLife, undefined, undefined, undefined, { requireNightShift: false }), null)
+assert.match(nightShiftHardConstraint({ nightShift: 'yes', nightShiftHours: '10pm to 6am' }) ?? '', /sleep during the day/)
+assert.equal(nightShiftHardConstraint(null), null)
 
 console.log('✓ a finished intake is not blocked by a stale complexity flag or a later measurement')

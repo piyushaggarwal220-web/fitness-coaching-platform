@@ -12,7 +12,7 @@ import {
 import { buildMetabolicFluxSection, shouldApplyHighFluxRules } from '@/lib/ai/metabolic-flux'
 import type { CoachAiActionId } from '@/lib/coach/ai-actions'
 import { mixedGymHomeConstraintLines, resolveWorkoutEnvironment } from '@/lib/ai/workout-prompt-selection'
-import { getOnboardingLabel, gymEquipmentConstraintLines } from '@/lib/onboarding'
+import { getOnboardingLabel, gymEquipmentConstraintLines, nightShiftHardConstraint } from '@/lib/onboarding'
 import { clientCoachNotes } from '@/lib/plan-metadata'
 import {
   DAY_HEADER_PROMPT_RULES,
@@ -389,7 +389,7 @@ function buildOnboardingSection(data: OnboardingData | null | undefined): string
   }
   if (data.lifestyle) {
     lines.push(
-      `Lifestyle: occupation ${data.lifestyle.occupation ?? '—'}, schedule ${data.lifestyle.workSchoolSchedule ?? '—'}, steps ${data.lifestyle.dailySteps ?? '—'}, stress ${data.lifestyle.stressLevel ?? '—'}, water ${data.lifestyle.waterIntake ?? '—'}, flux capacity ${data.lifestyle.fluxCapacity ?? '—'}, diet variety ${data.lifestyle.dietVariety ?? '—'}`
+      `Lifestyle: occupation ${data.lifestyle.occupation ?? '—'}, schedule ${data.lifestyle.workSchoolSchedule ?? '—'}, night shift ${data.lifestyle.nightShift ?? 'not asked'}${data.lifestyle.nightShiftHours ? ` (${data.lifestyle.nightShiftHours})` : ''}, steps ${data.lifestyle.dailySteps ?? '—'}, stress ${data.lifestyle.stressLevel ?? '—'}, water ${data.lifestyle.waterIntake ?? '—'}, flux capacity ${data.lifestyle.fluxCapacity ?? '—'}, diet variety ${data.lifestyle.dietVariety ?? '—'}`
     )
   }
   if (data.measurements) {
@@ -551,7 +551,7 @@ export function buildDietHardConstraintsSection(profile: OnboardingProfile): str
   const lifestyle = data?.lifestyle
   if (lifestyle) {
     lines.push(
-      `- Lifestyle (MUST respect): occupation ${lifestyle.occupation ?? '—'}, work/school schedule ${lifestyle.workSchoolSchedule ?? '—'}, daily steps habit ${lifestyle.dailySteps ?? '—'}, stress ${lifestyle.stressLevel ?? '—'}, water intake ${lifestyle.waterIntake ?? '—'}, diet variety ${lifestyle.dietVariety ?? '—'}`
+      `- Lifestyle (MUST respect): occupation ${lifestyle.occupation ?? '—'}, work/school schedule ${lifestyle.workSchoolSchedule ?? '—'}, night shift ${lifestyle.nightShift ?? 'not asked'}${lifestyle.nightShiftHours ? ` (${lifestyle.nightShiftHours})` : ''}, daily steps habit ${lifestyle.dailySteps ?? '—'}, stress ${lifestyle.stressLevel ?? '—'}, water intake ${lifestyle.waterIntake ?? '—'}, diet variety ${lifestyle.dietVariety ?? '—'}`
     )
   }
   const currentMeals = [
@@ -607,6 +607,8 @@ function buildHardConstraintsSection(profile: OnboardingProfile): string {
     '## Hard Constraints (MUST obey — never violate)',
     buildDietHardConstraintsSection(profile).replace('## Diet Hard Constraints (MUST obey — never violate)\n', ''),
   ]
+  const nightShift = nightShiftHardConstraint(data?.lifestyle)
+  if (nightShift) lines.push(nightShift)
 
   if (environment === 'home') {
     lines.push(

@@ -261,6 +261,13 @@ export function generateFakeOnboardingForm(name?: string): OnboardingFormData {
     6: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'],
   }
 
+  const workSchedule = pick([
+    'Office 10am–7pm Mon–Fri, commute ~45 min each way. Free evenings after 8pm. Sundays off.',
+    'College classes 9am–2pm weekdays. Study till 5pm. Gym preferred mornings before class.',
+    'Night shift 10pm–6am four days a week. Sleep mid-morning. Free afternoons on off days.',
+  ])
+  const worksNights = workSchedule.startsWith('Night shift')
+
   const form: OnboardingFormData = {
     name: fullName,
     age: String(randomInt(22, 48)),
@@ -281,11 +288,9 @@ export function generateFakeOnboardingForm(name?: string): OnboardingFormData {
     biggest_struggle: struggle.value,
     goal_details: '',
     occupation: pick(OCCUPATION_OPTIONS).value,
-    work_school_schedule: pick([
-      'Office 10am–7pm Mon–Fri, commute ~45 min each way. Free evenings after 8pm. Sundays off.',
-      'College classes 9am–2pm weekdays. Study till 5pm. Gym preferred mornings before class.',
-      'Night shift 10pm–6am four days a week. Sleep mid-morning. Free afternoons on off days.',
-    ]),
+    work_school_schedule: workSchedule,
+    night_shift: worksNights ? 'yes' : 'no',
+    night_shift_hours: worksNights ? '10pm–6am, sleep mid-morning' : '',
     activity_level: pick(ACTIVITY_OPTIONS).value,
     daily_steps: pick(STEPS_OPTIONS).value,
     sleep_duration: pick(SLEEP_OPTIONS).value,

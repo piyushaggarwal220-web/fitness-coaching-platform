@@ -49,6 +49,7 @@ import {
   MEAL_TIMING_OPTIONS,
   mergeSavedPhotoUrls,
   MOVEMENT_COMFORT_OPTIONS,
+  NIGHT_SHIFT_OPTIONS,
   OCCUPATION_OPTIONS,
   ONBOARDING_SECTIONS,
   PAIN_OPTIONS,
@@ -584,6 +585,7 @@ export default function OnboardingPage() {
   const stepOptions = {
     requireBodyMeasurements,
     requireWorkSchoolSchedule: requireBodyMeasurements,
+    requireNightShift: requireBodyMeasurements,
     requireFluxCapacity: requireBodyMeasurements,
     requireDietVariety: requireBodyMeasurements,
     requireMovementAssessment: requireBodyMeasurements,
@@ -1149,6 +1151,30 @@ function renderStep(
               style={s.textarea}
             />
           </Field>
+          <Field
+            label="Do you work a night shift?"
+            required
+            hint="Night shift means you are at work overnight and sleep during the day."
+          >
+            <ChipGroup
+              options={NIGHT_SHIFT_OPTIONS}
+              value={form.night_shift}
+              onChange={(v) =>
+                update(v === 'yes' || v === 'rotating' ? { night_shift: v } : { night_shift: v, night_shift_hours: '' })
+              }
+            />
+          </Field>
+          {form.night_shift === 'yes' || form.night_shift === 'rotating' ? (
+            <Field label="Night shift hours" required hint="Include when the shift runs and when you usually sleep.">
+              <textarea
+                value={form.night_shift_hours}
+                onChange={(e) => update({ night_shift_hours: e.target.value })}
+                placeholder="e.g. 10pm to 6am, Monday to Friday. I sleep 8am to 3pm."
+                rows={3}
+                style={s.textarea}
+              />
+            </Field>
+          ) : null}
           <Field label="Daily activity level" required>
             <ChipGroup options={ACTIVITY_OPTIONS} value={form.activity_level} onChange={(v) => update({ activity_level: v })} />
           </Field>

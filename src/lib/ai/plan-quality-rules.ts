@@ -87,6 +87,7 @@ export const DIET_LIFESTYLE_RESPECT_RULES = [
   '- Hostel, PG, dorm, or mess: breakfast, lunch, and dinner are served and cannot change. Copy those meals as written. Do not change the food or the portion, and do not swap in a home menu. On the days they eat out, use that outside meal. Close a calorie gap only with a snack or a small item they can buy.',
   '- Do not lock meals to a city or state food list. A client in any state can eat the foods they wrote for breakfast, lunch, and dinner.',
   '- Match work/school schedule and occupation: desk job → practical office-friendly meals; early shift → earlier breakfast; late dinner only if they already eat late.',
+  '- If Night shift is yes or rotating, the client sleeps during the day. Keep meals and training in the awake hours they wrote. Do not give them a morning breakfast while they are asleep.',
   '- Respect monthly food budget with affordable staples they can actually buy. Respect cooking ability — simple meals if they cannot cook elaborate dishes.',
   '- Obey diet variety preference (same daily / 50-50 / different daily). Do not force exotic variety when they want repeat meals.',
   '- Never repeat approaches from previous diets that failed for them.',

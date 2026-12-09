@@ -255,6 +255,29 @@ export const OCCUPATION_OPTIONS = [
   { value: 'other', label: 'Other' },
 ] as const
 
+export const NIGHT_SHIFT_OPTIONS = [
+  { value: 'no', label: 'No' },
+  { value: 'yes', label: 'Yes, I work nights' },
+  { value: 'rotating', label: 'Some nights, it rotates' },
+] as const
+
+/** Plan-writer line for a night-shift answer. Null when the question was never asked. */
+export function nightShiftHardConstraint(
+  lifestyle?: { nightShift?: string | null; nightShiftHours?: string | null } | null
+): string | null {
+  const shift = lifestyle?.nightShift
+  const hours = lifestyle?.nightShiftHours?.trim()
+  const when = hours ? ` (${hours})` : ''
+  if (shift === 'yes') {
+    return `- NIGHT SHIFT (HARD): this client works nights${when}. They sleep during the day. Do not schedule breakfast, training, or a morning routine while they are asleep. Put meals and workouts in the awake hours around this shift.`
+  }
+  if (shift === 'rotating') {
+    return `- NIGHT SHIFT (HARD): this client rotates onto nights${when}. On night-shift days, meals and training follow the awake hours they wrote, not a normal morning.`
+  }
+  if (shift === 'no') return '- Night shift: no. Plan a normal daytime schedule.'
+  return null
+}
+
 export const TRAINING_OPTIONS = [
   { value: 'beginner', label: 'Beginner' },
   { value: 'intermediate', label: 'Intermediate' },
@@ -661,6 +684,7 @@ export const ONBOARDING_LABELS: Record<string, Record<string, string>> = {
   sleep_duration: Object.fromEntries(SLEEP_OPTIONS.map((o) => [o.value, o.label])),
   goal_deadline: Object.fromEntries(GOAL_DEADLINE_OPTIONS.map((o) => [o.value, o.label])),
   occupation: Object.fromEntries(OCCUPATION_OPTIONS.map((o) => [o.value, o.label])),
+  night_shift: Object.fromEntries(NIGHT_SHIFT_OPTIONS.map((o) => [o.value, o.label])),
   daily_steps: Object.fromEntries(STEPS_OPTIONS.map((o) => [o.value, o.label])),
   stress_level: Object.fromEntries(STRESS_OPTIONS.map((o) => [o.value, o.label])),
   water_intake: Object.fromEntries(WATER_OPTIONS.map((o) => [o.value, o.label])),
@@ -707,6 +731,8 @@ export const INITIAL_ONBOARDING_FORM: OnboardingFormData = {
   goal_details: '',
   occupation: '',
   work_school_schedule: '',
+  night_shift: '',
+  night_shift_hours: '',
   activity_level: '',
   daily_steps: '',
   sleep_duration: '',
@@ -905,6 +931,8 @@ export function formFromProfile(profile: OnboardingProfile): OnboardingFormData 
       (typeof data.goals?.goalDetails === 'string' ? data.goals.goalDetails : ''),
     occupation: data.lifestyle?.occupation ?? '',
     work_school_schedule: data.lifestyle?.workSchoolSchedule ?? '',
+    night_shift: data.lifestyle?.nightShift ?? '',
+    night_shift_hours: data.lifestyle?.nightShiftHours ?? '',
     daily_steps: data.lifestyle?.dailySteps ?? '',
     stress_level: data.lifestyle?.stressLevel ?? '',
     water_intake: data.lifestyle?.waterIntake ?? '',
@@ -1094,6 +1122,11 @@ export function buildOnboardingData(
     lifestyle: {
       occupation: form.occupation || null,
       workSchoolSchedule: form.work_school_schedule.trim() || null,
+      nightShift: form.night_shift || null,
+      nightShiftHours:
+        form.night_shift === 'yes' || form.night_shift === 'rotating'
+          ? form.night_shift_hours.trim() || null
+          : null,
       dailySteps: form.daily_steps || null,
       stressLevel: form.stress_level || null,
       waterIntake: form.water_intake || null,
@@ -1331,6 +1364,8 @@ export function validateOnboardingStep(
     requireBodyMeasurements?: boolean
     /** New clients only — schedule field was added after many existing clients finished. */
     requireWorkSchoolSchedule?: boolean
+    /** New clients only — night shift was added after many existing clients finished. */
+    requireNightShift?: boolean
     /** New clients only — flux capacity was added after early clients finished. */
     requireFluxCapacity?: boolean
     /** New clients only — diet variety preference. */
@@ -1457,6 +1492,15 @@ export function validateOnboardingStep(
       if (!data.occupation) return 'Please select your occupation.'
       if (options?.requireWorkSchoolSchedule !== false && !data.work_school_schedule.trim()) {
         return 'Please describe your work, school, or college schedule.'
+      }
+      if (options?.requireNightShift !== false && !data.night_shift) {
+        return 'Please say whether you work a night shift.'
+      }
+      if (
+        (data.night_shift === 'yes' || data.night_shift === 'rotating') &&
+        data.night_shift_hours.trim().length < 3
+      ) {
+        return 'Please write your night shift hours, including when you sleep.'
       }
       if (!data.activity_level) return 'Please select your activity level.'
       return null
@@ -1720,6 +1764,17 @@ export function buildReviewSections(
         { label: 'Occupation', value: getOnboardingLabel('occupation', form.occupation) || 'Not set' },
         { label: 'Work / school schedule', value: form.work_school_schedule.trim() || 'Not set' },
         {
+          label: 'Night shift',
+          value: form.night_shift
+            ? [
+                getOnboardingLabel('night_shift', form.night_shift),
+                form.night_shift_hours.trim(),
+              ]
+                .filter(Boolean)
+                .join(' — ')
+            : 'Not set',
+        },
+        {
           label: 'Activity level',
           value: getOnboardingLabel('activity_level', form.activity_level) || 'Not set',
         },
@@ -1878,6 +1933,7 @@ export const REVIEW_LABEL_STEP: Record<string, number> = {
   'Goal details': 2,
   Occupation: 4,
   'Work / school schedule': 4,
+  'Night shift': 4,
   'Activity level': 7,
   'Daily steps': 5,
   Sleep: 5,
@@ -2126,6 +2182,7 @@ export function findFirstIncompleteOnboardingStep(
   options?: {
     requireBodyMeasurements?: boolean
     requireWorkSchoolSchedule?: boolean
+    requireNightShift?: boolean
     requireFluxCapacity?: boolean
     requireDietVariety?: boolean
     requireMovementAssessment?: boolean
@@ -2151,6 +2208,7 @@ export function validateOnboardingAnswersForProfile(
     termsAccepted?: boolean
     requireBodyMeasurements?: boolean
     requireWorkSchoolSchedule?: boolean
+    requireNightShift?: boolean
     requireFluxCapacity?: boolean
     requireDietVariety?: boolean
     requireMovementAssessment?: boolean
@@ -2169,6 +2227,7 @@ export function validateOnboardingAnswersForProfile(
   if (!requireNewFields) return null
   const requireBodyMeasurements = options?.requireBodyMeasurements ?? requireNewFields
   const requireWorkSchoolSchedule = options?.requireWorkSchoolSchedule ?? requireNewFields
+  const requireNightShift = options?.requireNightShift ?? requireNewFields
   const requireFluxCapacity = options?.requireFluxCapacity ?? requireNewFields
   const requireDietVariety = options?.requireDietVariety ?? requireNewFields
   const requireMovementAssessment = options?.requireMovementAssessment ?? requireNewFields
@@ -2179,6 +2238,7 @@ export function validateOnboardingAnswersForProfile(
     const error = validateOnboardingStep(step, form, undefined, photoUrls, meals, {
       requireBodyMeasurements,
       requireWorkSchoolSchedule,
+      requireNightShift,
       requireFluxCapacity,
       requireDietVariety,
       requireMovementAssessment,

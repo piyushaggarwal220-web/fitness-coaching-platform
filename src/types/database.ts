@@ -79,6 +79,9 @@ export type OnboardingData = {
   lifestyle?: {
     occupation?: string | null
     workSchoolSchedule?: string | null
+    /** no | yes | rotating. Null when the client finished intake before this question existed. */
+    nightShift?: string | null
+    nightShiftHours?: string | null
     dailySteps?: string | null
     stressLevel?: string | null
     waterIntake?: string | null
@@ -324,6 +327,9 @@ export type OnboardingFormData = {
   goal_details: string
   occupation: string
   work_school_schedule: string
+  /** no | yes | rotating */
+  night_shift: string
+  night_shift_hours: string
   activity_level: string
   daily_steps: string
   sleep_duration: string

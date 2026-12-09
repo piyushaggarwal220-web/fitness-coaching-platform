@@ -42,6 +42,8 @@ const STRING_GROUPS: Record<string, Set<string>> = {
   lifestyle: new Set([
     'occupation',
     'workSchoolSchedule',
+    'nightShift',
+    'nightShiftHours',
     'dailySteps',
     'stressLevel',
     'waterIntake',
