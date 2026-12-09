@@ -716,7 +716,7 @@ export const MEDICAL_CONDITION_OPTIONS = [
   { value: 'other', label: 'Other (describe below)' },
 ] as const
 
-const MEDICAL_CONDITION_VALUE_SET = new Set(
+const MEDICAL_CONDITION_VALUE_SET = new Set<string>(
   MEDICAL_CONDITION_OPTIONS.map((option) => option.value)
 )
 
