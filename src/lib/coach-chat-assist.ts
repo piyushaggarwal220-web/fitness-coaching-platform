@@ -262,7 +262,7 @@ export async function publishPlanFromCoachChat(
   const hasSelectedMessages = input.messageIds.length > 0
   const decisionPrompt = {
     systemPrompt: [
-      'Return JSON only, with keys updatePlan, instruction, coachNote, summary.',
+      'Return JSON only, with keys updatePlan, instruction, coachNote, summary, touchesNutrition, touchesWorkout.',
       'Keep every value on one line. Do not put raw line breaks inside strings.',
       'summary is a private note for the coach, at most 60 words.',
       hasSelectedMessages
@@ -273,7 +273,8 @@ export async function publishPlanFromCoachChat(
       'updatePlan is true when a selected message or a coach comment asks to change diet, training, running, steps, or schedule.',
       'touchesNutrition is true only when the change is about meals, food, calories, or macros. touchesWorkout is true only when the change is about exercises, sets, reps, training days, or workout structure. Set each to false when the change is not about it.',
       'instruction tells an editor exactly what to change and what to leave alone, at most 120 words. Include the coach comments.',
-      'coachNote is 2 to 4 sentences the client will read, written as their coach.',
+      'When selected messages report a problem (hunger, night shift timing, missing foods), instruction must state a concrete plan fix to apply now. Never tell the editor to ask the client a clarifying question.',
+      'coachNote is 2 to 4 sentences the client will read, written as their coach. It may briefly explain the fix. It must not be only a question, and it must not replace the diet chart.',
       'Never say AI, Smart Coach, bot, or draft.',
     ].join(' '),
     userPrompt: `Selected messages:\n${context.transcript || '(none selected)'}\n\nCoach comments:\n${coachComment || '(none)'}`,

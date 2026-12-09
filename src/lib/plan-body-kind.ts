@@ -160,7 +160,90 @@ export function separateSwappedPlanSections(
   return { diet: diet.trim(), workout: workout.trim() }
 }
 
-/** Keep a section edit, or say why it is the other plan. */
+const WEEKDAYS = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+] as const
+
+const DAY_LABEL_RE =
+  /(?:^|\n)\s*(?:\*{0,2}|#{1,3}\s*)?(?:(day\s*\d+)|(monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/gi
+
+/** Unique day labels from diet/workout prose (weekday or day N). */
+export function extractSectionDayLabels(text: string): string[] {
+  if (!text?.trim()) return []
+  const found = new Set<string>()
+  const re = new RegExp(DAY_LABEL_RE.source, 'gi')
+  let match: RegExpExecArray | null
+  while ((match = re.exec(text)) !== null) {
+    const token = (match[1] || match[2] || '').toLowerCase().replace(/\s+/g, ' ').trim()
+    if (token) found.add(token)
+  }
+  return [...found]
+}
+
+/**
+ * Chat-style clarifying replies must never become the client's diet chart.
+ * Janhavi regression: hunger report → "What would you like changed…?" published as nutrition_plan.
+ */
+export function looksLikePlanClarifyingReply(text: string | null | undefined): boolean {
+  const value = text?.trim() ?? ''
+  if (!value) return false
+
+  const days = extractSectionDayLabels(value)
+  const hasDayStructure = days.length >= 3
+  const hasMealSignal =
+    /(?:^|\n)\s*(?:breakfast|lunch|dinner|snack|mid[-\s]?morning|calories\s*:)/i.test(value) ||
+    /\(\s*P\s*:\s*\d+/i.test(value) ||
+    /\bdaily total\b/i.test(value)
+
+  // A real week of meals is never treated as a clarifying reply.
+  if (hasDayStructure && hasMealSignal) return false
+
+  if (/\?\s*$/.test(value) || /\?\s*\n/.test(value) || (value.includes('?') && value.length < 800)) {
+    return true
+  }
+
+  return /^(?:i can see|before i adjust|what would you|which would you|do you want|would you prefer|can you (?:tell|confirm)|let me know what|what (?:do|would) you (?:want|like|prefer))/i.test(
+    value
+  )
+}
+
+/** Reject empty, chatty, or incomplete diet rewrites before they replace a real chart. */
+export function nutritionRevisionRejectReason(text: string | null | undefined): string | null {
+  const value = text?.trim() ?? ''
+  if (!value) {
+    return 'This diet rewrite is empty. Output the full week of meals for Day 1 (Monday) through Day 7 (Sunday).'
+  }
+  if (looksLikePlanClarifyingReply(value)) {
+    return 'This diet rewrite is a clarifying question or chat reply. Do not ask the client questions in the plan. Apply a concrete meal change from the instruction (for example add a planned night snack) and output the full Day 1–7 diet.'
+  }
+
+  const kind = classifyPlanText(value)
+  if (kind === 'workout') {
+    return 'This rewrite is a workout plan. Write only the diet: meals for Day 1 (Monday) through Day 7 (Sunday).'
+  }
+  if (kind === 'unclear') {
+    return 'This diet rewrite is not a usable meal plan. Write Calories/macros then Day 1 (Monday) through Day 7 with breakfast/lunch/dinner/snacks.'
+  }
+
+  const days = extractSectionDayLabels(value)
+  const weekdaysFound = WEEKDAYS.filter((d) => days.includes(d)).length
+  const dayNFound = days.filter((d) => /^day\s*\d+$/.test(d)).length
+  if (weekdaysFound < 7 && dayNFound < 7) {
+    return `Diet rewrite is incomplete: need all 7 days labeled Day 1 (Monday) through Day 7 (Sunday). Found: ${
+      days.length > 0 ? days.join(', ') : 'none'
+    }.`
+  }
+
+  return null
+}
+
+/** Keep a section edit, or say why it is the other plan / unpublishable. */
 export function sectionTextMismatch(
   section: 'nutrition' | 'workout',
   text: string
@@ -192,11 +275,18 @@ export function sectionTextMismatch(
   }
   if (kind === 'mixed') {
     const parts = partitionPlanText(text)
-    if (classifyPlanText(parts.diet) === 'diet') return { text: parts.diet }
+    if (classifyPlanText(parts.diet) === 'diet') {
+      const reject = nutritionRevisionRejectReason(parts.diet)
+      if (reject) return { error: reject }
+      return { text: parts.diet }
+    }
     return {
       error:
         'This rewrite mixes a training schedule into the diet. Write the meals only.',
     }
   }
+
+  const reject = nutritionRevisionRejectReason(text)
+  if (reject) return { error: reject }
   return { text }
 }

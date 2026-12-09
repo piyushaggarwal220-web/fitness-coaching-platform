@@ -287,6 +287,9 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
           : '- The CURRENT PLAN below is the base template. Change only what the instruction, standing coach requests, or Hard Constraints require; keep everything else the same.'
         : '- Use the current plan below only as background (foods they eat, exercises they use, schedule). Rewrite the full section applying the instruction.',
     '- APPLY THE INSTRUCTION EXACTLY. If the coach names foods, exercises, days, or a step count, those must appear in the output as asked.',
+    input.section === 'nutrition'
+      ? '- NEVER ask clarifying questions in the diet output. Decide the concrete meal change from the instruction (hunger → planned snack or portion move; night shift → retimed meals) and write the full Day 1–7 chart.'
+      : null,
     '- Honor every standing coach request below unless this new instruction explicitly overrides that point.',
     source === 'coach'
       ? '- Profile preferences and Hard Constraints are background only. On any conflict, the coach instruction wins.'

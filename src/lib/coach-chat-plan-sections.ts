@@ -1,7 +1,7 @@
 /**
  * Which plan sections a coach-chat edit may rewrite. Pure, so it can be tested without the DB or the model.
  */
-import { classifyPlanText } from '@/lib/plan-body-kind'
+import { classifyPlanText, nutritionRevisionRejectReason } from '@/lib/plan-body-kind'
 
 export const WORKOUT_REQUEST_TERMS =
   /\b(workout|training|exercises?|sets?|reps?|lifts?|squats?|deadlifts?|press(?:es)?|rows?|sessions?|gym|split|day \d)\b/i
@@ -22,7 +22,7 @@ export function sectionsToEdit(
   }
 }
 
-/** Returns an error message when an edited section holds the other kind of text. */
+/** Returns an error message when an edited section is unpublishable. */
 export function editedSectionMismatch(input: {
   nutritionText: string | null
   workoutText: string | null
@@ -32,8 +32,14 @@ export function editedSectionMismatch(input: {
   if (input.editedWorkout && input.workoutText != null && ['diet', 'mixed'].includes(classifyPlanText(input.workoutText))) {
     return 'The workout edit came back as meal text, so nothing was published. Try again or edit the workout by hand.'
   }
-  if (input.editedNutrition && input.nutritionText != null && classifyPlanText(input.nutritionText) === 'workout') {
-    return 'The diet edit came back as workout text, so nothing was published. Try again or edit the diet by hand.'
+  if (input.editedNutrition && input.nutritionText != null) {
+    if (classifyPlanText(input.nutritionText) === 'workout') {
+      return 'The diet edit came back as workout text, so nothing was published. Try again or edit the diet by hand.'
+    }
+    const reject = nutritionRevisionRejectReason(input.nutritionText)
+    if (reject) {
+      return 'The diet edit came back as a question or incomplete chart, so nothing was published. Try again or edit the diet by hand.'
+    }
   }
   return null
 }

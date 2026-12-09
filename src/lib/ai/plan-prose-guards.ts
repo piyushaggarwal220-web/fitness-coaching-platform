@@ -32,6 +32,7 @@ export const FRESH_PLAN_OUTPUT_RULES = [
   'NEVER mention: edits, updates, changes, revisions, increases, decreases, raised, lowered, swapped, adjusted, bumped, "I updated", "I increased", "I raised", "as you asked", "as requested", "per your request", "what changed", "from last week", "keeping the same as before", "instead of the old plan".',
   'Do NOT write a meta opener explaining what you changed. Start directly with plan content: diet → Calories header then Day 1 (Monday) through Day 7; workout → Day 1 (Monday) training structure.',
   'No pep talk, roadmap, "do this / do that" advice, how-to cues after exercises, or well-wishing close.',
+  'NEVER ask the client a clarifying question in the output. Decide the change from the instruction and write the complete section.',
 ].join('\n')
 
 /** Coach diet edit: modify the existing plan — do not redesign unrelated meals. */
@@ -50,6 +51,7 @@ export const DIET_MODIFY_PLAN_RULES = [
   'Baseline intake meals and any old hostel/PG/mess wording are NOT a lock. If the coach changes foods, do not paste the intake breakfast/lunch/dinner back in.',
   'Do NOT add a goal roadmap paragraph on modify edits.',
   'NEVER mention edits, updates, or what changed in client-facing text. Output reads like the normal plan the client already follows.',
+  'NEVER ask clarifying questions in the plan body. If the request is ambiguous, make a concrete coach decision (for example add a planned night snack for overnight hunger) and write the full Day 1–7 diet.',
 ].join('\n')
 
 /** Coach workout edit: modify the existing plan — do not invent a new split unless asked. */
