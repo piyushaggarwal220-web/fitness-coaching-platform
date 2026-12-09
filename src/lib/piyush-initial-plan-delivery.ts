@@ -5,10 +5,14 @@ import {
   planRequiresCoachReviewBeforeAutoDeliver,
   shouldAutoJourneyAndDeliverInitialPlan,
 } from '@/lib/coach-delivery-policy'
+import { getOrCreateConversation, sendChatMessage } from '@/lib/coach-chat'
 import { NotificationTemplates, sendNotification } from '@/lib/notifications/dispatcher'
 import { readInstantPlanWindow } from '@/lib/plan-delivery-window-server'
 import { draftHasRequiredCoreSections } from '@/lib/initial-plan-generation-policy'
 import { activatePlan } from '@/lib/plans'
+
+export const PIYUSH_INITIAL_PLAN_DELIVERY_MESSAGE =
+  'Hi, this is Piyush Aggarwal. Your initial plan is ready. This is not the final plan. If you want edits, tell me here. If you do not want any edits, start following the plan as soon as you can.'
 
 /** Deliver a ready initial draft to an auto-initial client and notify them. */
 export async function deliverPiyushInitialPlan(
@@ -81,8 +85,7 @@ export async function deliverPiyushInitialPlan(
   )
   if (activated.error) return activated
 
-  const deliveryBody =
-    'Hi, this is Piyush Aggarwal. Your initial plan is ready. This is not the final plan. If you want edits, tell me here. If you do not want any edits, start following the plan as soon as you can.'
+  const deliveryBody = PIYUSH_INITIAL_PLAN_DELIVERY_MESSAGE
   const delivered = NotificationTemplates.planDelivered('Your initial plan is ready')
   await sendNotification({
     userId: input.clientId,
@@ -96,6 +99,48 @@ export async function deliverPiyushInitialPlan(
     },
     idempotencyKey: `piyush-initial-plan-delivered:${input.planId}`,
   })
+
+  // Always put the plan-ready note in coach chat so clients see it even when WhatsApp is down.
+  try {
+    const { data: coach } = await admin
+      .from('coaches')
+      .select('user_id')
+      .eq('id', input.coachId)
+      .maybeSingle()
+    if (coach?.user_id) {
+      const { data: conversation, error: convError } = await getOrCreateConversation(
+        admin,
+        input.clientId
+      )
+      if (!convError && conversation) {
+        if (conversation.coach_id !== input.coachId) {
+          await admin
+            .from('coach_conversations')
+            .update({ coach_id: input.coachId, updated_at: new Date().toISOString() })
+            .eq('id', conversation.id)
+        }
+        const { data: existing } = await admin
+          .from('conversation_messages')
+          .select('id')
+          .eq('conversation_id', conversation.id)
+          .eq('sender_type', 'coach')
+          .eq('content', deliveryBody)
+          .limit(1)
+          .maybeSingle()
+        if (!existing) {
+          await sendChatMessage(admin, {
+            conversationId: conversation.id,
+            senderType: 'coach',
+            senderId: coach.user_id,
+            content: deliveryBody,
+            notificationTitle: 'Your initial plan is ready',
+          })
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[piyush-initial-plan] chat delivery message failed', err)
+  }
 
   try {
     const { ensureWeeklyCallForClient } = await import('@/lib/weekly-call-schedule')
