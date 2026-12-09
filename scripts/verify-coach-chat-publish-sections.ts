@@ -155,4 +155,9 @@ assert.match(
 )
 pass('blocks publishing an incomplete diet without Day 1–7')
 
+// Final delivery gate (activatePlan) uses the same reject helper.
+assert.equal(nutritionRevisionRejectReason(mealText), null)
+assert.match(nutritionRevisionRejectReason(clarifyingDiet) ?? '', /clarifying question/i)
+pass('activatePlan helper rejects clarifying diets and accepts real charts')
+
 console.log('\nAll coach chat publish checks passed.')

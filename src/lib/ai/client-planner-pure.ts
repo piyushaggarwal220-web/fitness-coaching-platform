@@ -3,7 +3,7 @@ import { hasElevatedCardioLine } from '@/lib/ai/cardio-tiers'
 import { assessDietFollowsRequest } from '@/lib/ai/diet-update-check'
 import { extractPlanDayLabels } from '@/lib/ai/plan-completeness'
 import { assessWorkoutStructure } from '@/lib/ai/workout-structure'
-import { classifyPlanText } from '@/lib/plan-body-kind'
+import { classifyPlanText, nutritionRevisionRejectReason } from '@/lib/plan-body-kind'
 
 /** Working memory for one client's planner chat. */
 export const PLANNER_CONTEXT_TOKENS = 128_000
@@ -281,9 +281,16 @@ export function crosscheckPlannerSections(input: {
         'Diet plan came back as a workout. Write the meals only, not sets or a training schedule.'
       )
     }
-    const got = labeledDayCount(input.nutrition)
-    if (got < 7) {
-      errors.push(`Diet plan is incomplete: need all 7 days labeled Day 1 (Monday) through Day 7 (Sunday). Found ${got}.`)
+    const reject = nutritionRevisionRejectReason(input.nutrition)
+    if (reject) {
+      errors.push(reject)
+    } else {
+      const got = labeledDayCount(input.nutrition)
+      if (got < 7) {
+        errors.push(
+          `Diet plan is incomplete: need all 7 days labeled Day 1 (Monday) through Day 7 (Sunday). Found ${got}.`
+        )
+      }
     }
     const dietMiss = assessDietFollowsRequest(
       input.nutrition,

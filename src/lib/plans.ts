@@ -14,6 +14,7 @@ import {
   parsePlanMeta,
   prepareCoachNotesForPublish,
 } from '@/lib/plan-metadata'
+import { nutritionRevisionRejectReason } from '@/lib/plan-body-kind'
 import type { Plan, PlanFormData } from '@/types/database'
 
 export const INITIAL_PLAN_FORM: PlanFormData = {
@@ -150,6 +151,19 @@ export async function activatePlan(
 
   if (planError) return { error: planError.message }
   if (!fullPlan) return { error: 'Plan not found.' }
+
+  // Hard stop: never deliver a clarifying-question / incomplete chart as the client's diet.
+  // Janhavi regression — chat publish saved "What would you like changed?" as nutrition_plan.
+  const nutritionText = fullPlan.nutrition_plan?.trim() ?? ''
+  if (nutritionText) {
+    const badDiet = nutritionRevisionRejectReason(nutritionText)
+    if (badDiet) {
+      return {
+        error:
+          'Cannot deliver plan: the diet chart is a question or incomplete. Fix the full Day 1–7 meals before delivering.',
+      }
+    }
+  }
 
   // Check-in-linked weekly drafts: same human-touch wait as check-in feedback.
   const meta = parsePlanMeta(fullPlan)
