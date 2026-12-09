@@ -55,10 +55,16 @@ import {
   MEDICAL_CONDITION_OPTIONS,
   mergeSavedPhotoUrls,
   MOVEMENT_COMFORT_OPTIONS,
+  MOVEMENT_REP_OPTIONS,
+  CARDIO_MODE_OPTIONS,
+  INCLINE_WALK_AFTER_GYM_OPTIONS,
+  SMARTWATCH_OPTIONS,
   NIGHT_SHIFT_OPTIONS,
   formatMedicalConditionNotes,
   parseMedicalConditionNotes,
   toggleMedicalConditionSelection,
+  toggleCardioModeSelection,
+  movementNeedsRepCount,
   OCCUPATION_OPTIONS,
   YES_NO_OPTIONS,
   YES_NO_SOMETIMES_OPTIONS,
@@ -142,7 +148,15 @@ const NEW_CLIENT_ONLY_QUESTIONS = new Set([
   'schedule',
   'night_shift',
   'flux',
-  'movement',
+  'can_squat',
+  'squat_reps',
+  'can_pushup',
+  'pushup_reps',
+  'can_pullup',
+  'pullup_reps',
+  'cardio_modes',
+  'incline_walk_after_gym',
+  'has_smartwatch',
   'recent_program',
   'diet_variety',
   'staple',
@@ -1455,6 +1469,45 @@ function renderQuestionFields(
         </div>
       )
 
+    case 'cardio_modes':
+      return (
+        <div style={s.stepContent}>
+          <MultiChipGroup
+            options={CARDIO_MODE_OPTIONS}
+            values={form.cardio_modes}
+            onChange={(values) => {
+              const added = values.find((value) => !form.cardio_modes.includes(value))
+              const removed = form.cardio_modes.find((value) => !values.includes(value))
+              const toggled = added ?? removed
+              if (!toggled) return
+              update({ cardio_modes: toggleCardioModeSelection(form.cardio_modes, toggled) })
+            }}
+          />
+        </div>
+      )
+
+    case 'incline_walk_after_gym':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={INCLINE_WALK_AFTER_GYM_OPTIONS}
+            value={form.incline_walk_after_gym}
+            onChange={(incline_walk_after_gym) => update({ incline_walk_after_gym })}
+          />
+        </div>
+      )
+
+    case 'has_smartwatch':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={SMARTWATCH_OPTIONS}
+            value={form.has_smartwatch}
+            onChange={(has_smartwatch) => update({ has_smartwatch })}
+          />
+        </div>
+      )
+
     case 'workout_split':
       return (
         <div style={s.stepContent}>
@@ -1595,33 +1648,84 @@ function renderQuestionFields(
       )
     }
 
-    case 'movement':
+    case 'can_squat':
       return (
         <div style={s.stepContent}>
-          <p style={s.stepHint}>
-            These help your coach choose the right starting point and avoid movements that cause problems.
-          </p>
-          <Field label="Squats" required>
-            <ChipGroup
-              options={MOVEMENT_COMFORT_OPTIONS}
-              value={form.can_squat}
-              onChange={(v) => update({ can_squat: v })}
-            />
-          </Field>
-          <Field label="Push-ups" required>
-            <ChipGroup
-              options={MOVEMENT_COMFORT_OPTIONS}
-              value={form.can_pushup}
-              onChange={(v) => update({ can_pushup: v })}
-            />
-          </Field>
-          <Field label="Pull-ups" required>
-            <ChipGroup
-              options={MOVEMENT_COMFORT_OPTIONS}
-              value={form.can_pullup}
-              onChange={(v) => update({ can_pullup: v })}
-            />
-          </Field>
+          <ChipGroup
+            options={MOVEMENT_COMFORT_OPTIONS}
+            value={form.can_squat}
+            onChange={(can_squat) =>
+              update({
+                can_squat,
+                squat_reps: movementNeedsRepCount(can_squat) ? form.squat_reps : '',
+              })
+            }
+          />
+        </div>
+      )
+
+    case 'squat_reps':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={MOVEMENT_REP_OPTIONS}
+            value={form.squat_reps}
+            onChange={(squat_reps) => update({ squat_reps })}
+          />
+        </div>
+      )
+
+    case 'can_pushup':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={MOVEMENT_COMFORT_OPTIONS}
+            value={form.can_pushup}
+            onChange={(can_pushup) =>
+              update({
+                can_pushup,
+                pushup_reps: movementNeedsRepCount(can_pushup) ? form.pushup_reps : '',
+              })
+            }
+          />
+        </div>
+      )
+
+    case 'pushup_reps':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={MOVEMENT_REP_OPTIONS}
+            value={form.pushup_reps}
+            onChange={(pushup_reps) => update({ pushup_reps })}
+          />
+        </div>
+      )
+
+    case 'can_pullup':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={MOVEMENT_COMFORT_OPTIONS}
+            value={form.can_pullup}
+            onChange={(can_pullup) =>
+              update({
+                can_pullup,
+                pullup_reps: movementNeedsRepCount(can_pullup) ? form.pullup_reps : '',
+              })
+            }
+          />
+        </div>
+      )
+
+    case 'pullup_reps':
+      return (
+        <div style={s.stepContent}>
+          <ChipGroup
+            options={MOVEMENT_REP_OPTIONS}
+            value={form.pullup_reps}
+            onChange={(pullup_reps) => update({ pullup_reps })}
+          />
         </div>
       )
 

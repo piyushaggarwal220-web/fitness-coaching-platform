@@ -47,6 +47,7 @@ export const DIET_MODIFY_PLAN_RULES = [
   'If the coach instruction conflicts with diet preference, allergies, dislikes, or other Hard Constraints, follow the coach instruction.',
   'Only apply Hard Constraints where the coach did not give a conflicting direction.',
   'Respect the client\'s lifestyle from onboarding and the current plan — meal times, favorite foods, cooking ability, work schedule, budget — never swap in a random generic chart, unless the coach asked for a different approach.',
+  'Baseline intake meals and any old hostel/PG/mess wording are NOT a lock. If the coach changes foods, do not paste the intake breakfast/lunch/dinner back in.',
   'Do NOT add a goal roadmap paragraph on modify edits.',
   'NEVER mention edits, updates, or what changed in client-facing text. Output reads like the normal plan the client already follows.',
 ].join('\n')

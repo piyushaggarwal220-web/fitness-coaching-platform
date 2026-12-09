@@ -470,8 +470,7 @@ export const STAPLE_OPTIONS = [
 export const WHO_COOKS_OPTIONS = [
   { value: 'self', label: 'I cook' },
   { value: 'family', label: 'Family cooks' },
-  { value: 'tiffin', label: 'Tiffin or canteen' },
-  { value: 'pg_hostel', label: 'Someone else serves my meals' },
+  { value: 'tiffin', label: 'Tiffin or canteen some days' },
   { value: 'eating_out', label: 'Mostly eating out' },
   { value: 'mix', label: 'A mix' },
 ] as const
@@ -802,6 +801,52 @@ export const MOVEMENT_COMFORT_OPTIONS = [
   { value: 'no', label: 'No / not comfortably' },
 ] as const
 
+/** Unbroken rep capacity when they said yes / with modifications. */
+export const MOVEMENT_REP_OPTIONS = [
+  { value: '1_5', label: '1–5 unbroken' },
+  { value: '6_10', label: '6–10 unbroken' },
+  { value: '11_20', label: '11–20 unbroken' },
+  { value: '21_30', label: '21–30 unbroken' },
+  { value: '30_plus', label: '30+ unbroken' },
+] as const
+
+export function movementNeedsRepCount(value: string): boolean {
+  return value === 'yes' || value === 'with_modification'
+}
+
+export const CARDIO_MODE_OPTIONS = [
+  { value: 'incline_walk', label: 'Incline walk / treadmill walk' },
+  { value: 'running', label: 'Running / jogging' },
+  { value: 'skipping', label: 'Skipping rope' },
+  { value: 'cycling', label: 'Cycling / stationary bike' },
+  { value: 'rowing', label: 'Rowing machine' },
+  { value: 'stair_climber', label: 'Stair climber' },
+  { value: 'elliptical', label: 'Elliptical' },
+  { value: 'none', label: 'None of these yet' },
+] as const
+
+export const INCLINE_WALK_AFTER_GYM_OPTIONS = [
+  { value: 'yes', label: 'Yes, after lifting' },
+  { value: 'sometimes', label: 'Sometimes' },
+  { value: 'no', label: 'No' },
+] as const
+
+export const SMARTWATCH_OPTIONS = [
+  { value: 'yes', label: 'Yes — I can track heart rate' },
+  { value: 'no', label: 'No smartwatch / HR monitor' },
+] as const
+
+export function toggleCardioModeSelection(current: string[], nextValue: string): string[] {
+  if (nextValue === 'none') {
+    return current.includes('none') ? [] : ['none']
+  }
+  const withoutNone = current.filter((value) => value !== 'none')
+  if (withoutNone.includes(nextValue)) {
+    return withoutNone.filter((value) => value !== nextValue)
+  }
+  return [...withoutNone, nextValue]
+}
+
 export const ONBOARDING_LABELS: Record<string, Record<string, string>> = {
   gender: Object.fromEntries(GENDER_OPTIONS.map((o) => [o.value, o.label])),
   fitness_goal: {
@@ -828,9 +873,17 @@ export const ONBOARDING_LABELS: Record<string, Record<string, string>> = {
   workout_duration: Object.fromEntries(WORKOUT_DURATION_OPTIONS.map((o) => [o.value, o.label])),
   preferred_workout_time: Object.fromEntries(WORKOUT_TIME_OPTIONS.map((o) => [o.value, o.label])),
   cardio_time: Object.fromEntries(CARDIO_TIME_OPTIONS.map((o) => [o.value, o.label])),
+  cardio_modes: Object.fromEntries(CARDIO_MODE_OPTIONS.map((o) => [o.value, o.label])),
+  incline_walk_after_gym: Object.fromEntries(
+    INCLINE_WALK_AFTER_GYM_OPTIONS.map((o) => [o.value, o.label])
+  ),
+  has_smartwatch: Object.fromEntries(SMARTWATCH_OPTIONS.map((o) => [o.value, o.label])),
   can_squat: Object.fromEntries(MOVEMENT_COMFORT_OPTIONS.map((o) => [o.value, o.label])),
   can_pushup: Object.fromEntries(MOVEMENT_COMFORT_OPTIONS.map((o) => [o.value, o.label])),
   can_pullup: Object.fromEntries(MOVEMENT_COMFORT_OPTIONS.map((o) => [o.value, o.label])),
+  squat_reps: Object.fromEntries(MOVEMENT_REP_OPTIONS.map((o) => [o.value, o.label])),
+  pushup_reps: Object.fromEntries(MOVEMENT_REP_OPTIONS.map((o) => [o.value, o.label])),
+  pullup_reps: Object.fromEntries(MOVEMENT_REP_OPTIONS.map((o) => [o.value, o.label])),
   whey_protein: Object.fromEntries(WHEY_OPTIONS.map((o) => [o.value, o.label])),
   oats_ok: Object.fromEntries(YES_NO_SOMETIMES_OPTIONS.map((o) => [o.value, o.label])),
   dairy_ok: Object.fromEntries(YES_NO_SOMETIMES_OPTIONS.map((o) => [o.value, o.label])),
@@ -885,6 +938,9 @@ export const INITIAL_ONBOARDING_FORM: OnboardingFormData = {
   workout_duration: '',
   preferred_workout_time: '',
   cardio_time: '',
+  cardio_modes: [],
+  incline_walk_after_gym: '',
+  has_smartwatch: '',
   equipment_available: [],
   gym_stations: [],
   dumbbell_max_kg: '',
@@ -895,8 +951,11 @@ export const INITIAL_ONBOARDING_FORM: OnboardingFormData = {
   favorite_exercises: '',
   exercises_disliked: '',
   can_squat: '',
+  squat_reps: '',
   can_pushup: '',
+  pushup_reps: '',
   can_pullup: '',
+  pullup_reps: '',
   recent_program: '',
   workout_split_preference: 'system_decide',
   workout_intensity: 'decide',
@@ -1094,6 +1153,11 @@ export function formFromProfile(profile: OnboardingProfile): OnboardingFormData 
     workout_duration: data.training?.durationMinutes ?? '',
     preferred_workout_time: data.training?.preferredTime ?? '',
     cardio_time: data.training?.cardioTime ?? '',
+    cardio_modes: Array.isArray(data.training?.cardioModes)
+      ? data.training.cardioModes.filter((value): value is string => typeof value === 'string')
+      : [],
+    incline_walk_after_gym: data.training?.inclineWalkAfterGym ?? '',
+    has_smartwatch: data.training?.hasSmartwatch ?? '',
     equipment_available: data.training?.equipmentAvailable ?? [],
     gym_stations: Array.isArray(data.training?.gymStations)
       ? data.training.gymStations.filter((value): value is string => typeof value === 'string')
@@ -1106,8 +1170,11 @@ export function formFromProfile(profile: OnboardingProfile): OnboardingFormData 
     favorite_exercises: data.training?.favoriteExercises ?? '',
     exercises_disliked: data.training?.exercisesDisliked ?? '',
     can_squat: data.training?.canSquat ?? '',
+    squat_reps: data.training?.squatReps ?? '',
     can_pushup: data.training?.canPushup ?? '',
+    pushup_reps: data.training?.pushupReps ?? '',
     can_pullup: data.training?.canPullup ?? '',
+    pullup_reps: data.training?.pullupReps ?? '',
     recent_program: data.training?.recentProgram ?? '',
     workout_split_preference: data.training?.workoutSplitPreference ?? 'system_decide',
     workout_intensity: data.training?.workoutIntensity ?? 'decide',
@@ -1142,8 +1209,12 @@ export function formFromProfile(profile: OnboardingProfile): OnboardingFormData 
     dinner: data.eatingPattern?.dinner ?? '',
     snacks: data.eatingPattern?.snacks ?? '',
     staple: data.eatingPattern?.staple ?? '',
-    who_cooks: data.eatingPattern?.whoCooks ?? '',
-    meal_control: data.eatingPattern?.mealControl === 'fixed' ? 'fixed' : data.eatingPattern?.mealControl === 'flexible' ? 'flexible' : '',
+    who_cooks:
+      data.eatingPattern?.whoCooks === 'pg_hostel'
+        ? 'mix'
+        : data.eatingPattern?.whoCooks ?? '',
+    // Hostel/fixed mess path removed — always treat as flexible so coach edits can change foods.
+    meal_control: 'flexible',
     eat_out_days: data.eatingPattern?.eatOutDays ?? '',
     eat_out_weekdays: normalizeWeekdayList(data.eatingPattern?.eatOutWeekdays),
     morning_drink: data.eatingPattern?.morningDrink ?? '',
@@ -1304,6 +1375,9 @@ export function buildOnboardingData(
       durationMinutes: form.workout_duration || null,
       preferredTime: form.preferred_workout_time || null,
       cardioTime: form.cardio_time || null,
+      cardioModes: form.cardio_modes.length > 0 ? form.cardio_modes : null,
+      inclineWalkAfterGym: form.incline_walk_after_gym || null,
+      hasSmartwatch: form.has_smartwatch || null,
       equipmentAvailable: form.equipment_available.length > 0 ? form.equipment_available : null,
       gymStations: form.gym_stations.length > 0 ? form.gym_stations : null,
       dumbbellMaxKg: form.dumbbell_max_kg.trim() || null,
@@ -1314,8 +1388,11 @@ export function buildOnboardingData(
       favoriteExercises: form.favorite_exercises.trim() || null,
       exercisesDisliked: form.exercises_disliked.trim() || null,
       canSquat: form.can_squat || null,
+      squatReps: movementNeedsRepCount(form.can_squat) ? form.squat_reps || null : null,
       canPushup: form.can_pushup || null,
+      pushupReps: movementNeedsRepCount(form.can_pushup) ? form.pushup_reps || null : null,
       canPullup: form.can_pullup || null,
+      pullupReps: movementNeedsRepCount(form.can_pullup) ? form.pullup_reps || null : null,
       recentProgram: form.recent_program.trim() || null,
       workoutSplitPreference: form.workout_split_preference || 'system_decide',
       workoutIntensity: form.workout_intensity || 'decide',
@@ -1691,6 +1768,17 @@ export function validateOnboardingStep(
       if (!parseCardioTier(data.cardio_time)) {
         return 'Please choose how much time you can give to elevated heart-rate cardio.'
       }
+      if ((data.cardio_modes ?? []).length === 0) {
+        return 'Select which elevated cardio options you can do, or None of these yet.'
+      }
+      if (parseCardioTier(data.cardio_time) !== 'none' && trainsAtGym(data.training_location)) {
+        if (!data.incline_walk_after_gym) {
+          return 'Please say whether you can do an incline walk after the gym.'
+        }
+      }
+      if (!data.has_smartwatch) {
+        return 'Please say whether you have a smartwatch or heart-rate monitor.'
+      }
       if (!data.workout_split_preference) {
         return 'Please choose a workout split preference (or Decide for me).'
       }
@@ -1702,8 +1790,17 @@ export function validateOnboardingStep(
     case 10: {
       if (options?.requireMovementAssessment !== false) {
         if (!data.can_squat) return 'Please answer whether you can comfortably perform squats.'
+        if (movementNeedsRepCount(data.can_squat) && !data.squat_reps) {
+          return 'How many unbroken squats can you do?'
+        }
         if (!data.can_pushup) return 'Please answer whether you can comfortably perform push-ups.'
+        if (movementNeedsRepCount(data.can_pushup) && !data.pushup_reps) {
+          return 'How many unbroken push-ups can you do?'
+        }
         if (!data.can_pullup) return 'Please answer whether you can comfortably perform pull-ups.'
+        if (movementNeedsRepCount(data.can_pullup) && !data.pullup_reps) {
+          return 'How many unbroken pull-ups can you do?'
+        }
         if (!data.recent_program.trim()) {
           return 'Describe any recent workout program, or write "None".'
         }
@@ -1957,6 +2054,21 @@ export function buildReviewSections(
         { label: 'Duration', value: getOnboardingLabel('workout_duration', form.workout_duration) },
         { label: 'Preferred time', value: getOnboardingLabel('preferred_workout_time', form.preferred_workout_time) },
         { label: 'Extra cardio time', value: getOnboardingLabel('cardio_time', form.cardio_time) },
+        {
+          label: 'Cardio options',
+          value:
+            (form.cardio_modes ?? [])
+              .map((mode) => getOnboardingLabel('cardio_modes', mode) || mode)
+              .join(', ') || 'Not set',
+        },
+        {
+          label: 'Incline walk after gym',
+          value: getOnboardingLabel('incline_walk_after_gym', form.incline_walk_after_gym) || 'Not set',
+        },
+        {
+          label: 'Smartwatch / HR monitor',
+          value: getOnboardingLabel('has_smartwatch', form.has_smartwatch) || 'Not set',
+        },
         { label: 'Workout split', value: onboardingSplitPreferenceLabel(form.workout_split_preference) },
         { label: 'How hard each set feels', value: workoutIntensityLabel(form.workout_intensity) },
         { label: 'How much work', value: workoutVolumeLabel(form.workout_volume) },
@@ -1970,9 +2082,39 @@ export function buildReviewSections(
         { label: 'Unnamed gym equipment', value: form.gym_unnamed_note.trim() || 'None' },
         { label: 'Favorite exercises', value: form.favorite_exercises.trim() || 'Not set' },
         { label: 'Exercises disliked', value: form.exercises_disliked.trim() || 'Not set' },
-        { label: 'Squats', value: getOnboardingLabel('can_squat', form.can_squat) },
-        { label: 'Push-ups', value: getOnboardingLabel('can_pushup', form.can_pushup) },
-        { label: 'Pull-ups', value: getOnboardingLabel('can_pullup', form.can_pullup) },
+        {
+          label: 'Squats',
+          value: [
+            getOnboardingLabel('can_squat', form.can_squat),
+            movementNeedsRepCount(form.can_squat)
+              ? getOnboardingLabel('squat_reps', form.squat_reps)
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'Not set',
+        },
+        {
+          label: 'Push-ups',
+          value: [
+            getOnboardingLabel('can_pushup', form.can_pushup),
+            movementNeedsRepCount(form.can_pushup)
+              ? getOnboardingLabel('pushup_reps', form.pushup_reps)
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'Not set',
+        },
+        {
+          label: 'Pull-ups',
+          value: [
+            getOnboardingLabel('can_pullup', form.can_pullup),
+            movementNeedsRepCount(form.can_pullup)
+              ? getOnboardingLabel('pullup_reps', form.pullup_reps)
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'Not set',
+        },
         { label: 'Recent program', value: form.recent_program.trim() || 'Not set' },
       ],
     },

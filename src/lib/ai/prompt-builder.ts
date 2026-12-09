@@ -405,16 +405,43 @@ function buildOnboardingSection(data: OnboardingData | null | undefined): string
       ? getOnboardingLabel('training_duration', data.training.trainingDuration)
       : '—'
     const squat = data.training.canSquat
-      ? getOnboardingLabel('can_squat', data.training.canSquat)
+      ? `${getOnboardingLabel('can_squat', data.training.canSquat)}${
+          data.training.squatReps
+            ? ` (${getOnboardingLabel('squat_reps', data.training.squatReps)})`
+            : ''
+        }`
       : '—'
     const pushup = data.training.canPushup
-      ? getOnboardingLabel('can_pushup', data.training.canPushup)
+      ? `${getOnboardingLabel('can_pushup', data.training.canPushup)}${
+          data.training.pushupReps
+            ? ` (${getOnboardingLabel('pushup_reps', data.training.pushupReps)})`
+            : ''
+        }`
       : '—'
     const pullup = data.training.canPullup
-      ? getOnboardingLabel('can_pullup', data.training.canPullup)
+      ? `${getOnboardingLabel('can_pullup', data.training.canPullup)}${
+          data.training.pullupReps
+            ? ` (${getOnboardingLabel('pullup_reps', data.training.pullupReps)})`
+            : ''
+        }`
       : '—'
+    const cardioModes = (data.training.cardioModes ?? [])
+      .map((mode) => getOnboardingLabel('cardio_modes', mode) || mode)
+      .filter(Boolean)
+    const cardioBits = [
+      data.training.cardioTime
+        ? `extra cardio time ${getOnboardingLabel('cardio_time', data.training.cardioTime)}`
+        : null,
+      cardioModes.length > 0 ? `cardio options ${cardioModes.join(', ')}` : null,
+      data.training.inclineWalkAfterGym
+        ? `incline walk after gym ${getOnboardingLabel('incline_walk_after_gym', data.training.inclineWalkAfterGym)}`
+        : null,
+      data.training.hasSmartwatch
+        ? `smartwatch ${getOnboardingLabel('has_smartwatch', data.training.hasSmartwatch)}`
+        : null,
+    ].filter(Boolean)
     lines.push(
-      `Training: location ${data.training.location ?? '—'}, training history ${durationLabel}, days/week ${data.training.daysPerWeek ?? '—'}${(data.training.availableDays ?? []).filter(Boolean).length ? ` on ${(data.training.availableDays ?? []).filter(Boolean).join(', ')}` : ''}, duration ${data.training.durationMinutes ?? '—'}, preferred time ${data.training.preferredTime ?? '—'}, equipment ${(data.training.equipmentAvailable ?? []).join(', ') || '—'}, squat comfort ${squat}, push-up comfort ${pushup}, pull-up comfort ${pullup}${recentProgram ? `, recent program ${recentProgram}` : ''}${favorite ? `, favorite exercises ${favorite}` : ''}${disliked ? `, exercises to avoid ${disliked}` : ''}${data.training.workoutSplitPreference ? `, split preference ${onboardingSplitPreferenceLabel(data.training.workoutSplitPreference)}` : ''}`
+      `Training: location ${data.training.location ?? '—'}, training history ${durationLabel}, days/week ${data.training.daysPerWeek ?? '—'}${(data.training.availableDays ?? []).filter(Boolean).length ? ` on ${(data.training.availableDays ?? []).filter(Boolean).join(', ')}` : ''}, duration ${data.training.durationMinutes ?? '—'}, preferred time ${data.training.preferredTime ?? '—'}, equipment ${(data.training.equipmentAvailable ?? []).join(', ') || '—'}, squat ${squat}, push-up ${pushup}, pull-up ${pullup}${cardioBits.length ? `, ${cardioBits.join(', ')}` : ''}${recentProgram ? `, recent program ${recentProgram}` : ''}${favorite ? `, favorite exercises ${favorite}` : ''}${disliked ? `, exercises to avoid ${disliked}` : ''}${data.training.workoutSplitPreference ? `, split preference ${onboardingSplitPreferenceLabel(data.training.workoutSplitPreference)}` : ''}`
     )
   }
   if (data.medical) {
@@ -441,7 +468,7 @@ function buildOnboardingSection(data: OnboardingData | null | undefined): string
       timings?.snacks?.trim() ? `snacks ${timings.snacks}` : null,
     ].filter(Boolean)
     lines.push(
-      `CURRENT DIET (copy these meals; change portions only): breakfast ${ep.breakfast ?? '—'}, lunch ${ep.lunch ?? '—'}, dinner ${ep.dinner ?? '—'}, snacks ${ep.snacks ?? '—'}`
+      `BASELINE INTAKE MEALS (first-plan starting point; coach edits and later updates may change foods): breakfast ${ep.breakfast ?? '—'}, lunch ${ep.lunch ?? '—'}, dinner ${ep.dinner ?? '—'}, snacks ${ep.snacks ?? '—'}`
     )
     if (timingParts.length > 0) {
       lines.push(`Meal timings (MUST match in the plan): ${timingParts.join('; ')}`)
@@ -458,15 +485,18 @@ function buildOnboardingSection(data: OnboardingData | null | undefined): string
       ep.familyDinner?.trim() ? `shared family dinner ${ep.familyDinner}` : null,
     ].filter(Boolean)
     if (plate.length > 0) {
-      lines.push(`Current plate (MUST start the diet here): ${plate.join('; ')}`)
+      lines.push(`Plate context (start here for the first plan; not a permanent lock): ${plate.join('; ')}`)
     }
     if (ep.thaliPhoto?.trim()) {
-      lines.push('They uploaded a photo of one normal meal. Stay with foods they wrote above. Do not invent a different cuisine from the photo path.')
+      lines.push(
+        'They uploaded a photo of one normal meal. Prefer foods they wrote above for the first plan. Coach instructions may change foods later.'
+      )
     }
   }
-  // Older intakes may still have a mess menu on file. Prefer the meals they wrote as changeable food.
-  if (data.supplements?.current) {
-    lines.push(`Current supplements: ${data.supplements.current}`)
+  if (data.supplements?.takesSupplements || data.supplements?.current) {
+    lines.push(
+      `Supplements intake: takes supplements ${data.supplements.takesSupplements ?? '—'}; current list ${data.supplements.current ?? '—'}`
+    )
   }
 
   return lines.join('\n')
@@ -555,11 +585,13 @@ export function buildDietHardConstraintsSection(profile: OnboardingProfile): str
   ].filter((line): line is string => Boolean(line))
   if (currentMeals.length > 0) {
     lines.push(
-      `- CURRENT DIET: ${currentMeals.join('; ')}. Write the plan from these meals. Adjust portions for the calorie target. Do not add a food that is not in this list, their favorites, or their staple.`
+      `- Baseline intake meals: ${currentMeals.join('; ')}. For the first plan, start from these meals and adjust portions for the calorie target. Prefer their favorites, fruits, vegetables, oats/dairy answers, and staple. This is NOT a permanent lock — when a coach instruction asks for different foods, portions, or a new menu, follow the coach instruction and change the diet.`
     )
   }
   if (diet?.favoriteFoods?.trim()) {
-    lines.push(`- Favorite foods (may be used as a swap inside the current diet): ${diet.favoriteFoods.trim()}`)
+    lines.push(
+      `- Favorite foods (use when building or swapping meals): ${diet.favoriteFoods.trim()}`
+    )
   }
   if (diet?.cookingAbility?.trim()) {
     lines.push(`- Cooking ability: ${diet.cookingAbility.trim()} — match meal complexity.`)
@@ -570,10 +602,23 @@ export function buildDietHardConstraintsSection(profile: OnboardingProfile): str
   if (diet?.vegetablesDisliked?.trim()) {
     lines.push(`- Vegetables they do not want: ${diet.vegetablesDisliked.trim()}`)
   }
-  if (diet?.oatsOk?.trim()) lines.push(`- Oats: ${diet.oatsOk.trim()}`)
-  if (diet?.dairyOk?.trim()) lines.push(`- Dairy (milk, curd, paneer unless allergic): ${diet.dairyOk.trim()}`)
+  if (diet?.oatsOk?.trim()) {
+    lines.push(
+      `- Oats: ${diet.oatsOk.trim()}. If no, do not put oats in the plan. If sometimes, keep oats optional or on fewer days.`
+    )
+  }
+  if (diet?.dairyOk?.trim()) {
+    lines.push(
+      `- Dairy (milk, curd, paneer unless allergic): ${diet.dairyOk.trim()}. If no, do not use dairy. Respect allergies over this answer.`
+    )
+  }
   if (diet?.previousDietsFailed?.trim()) {
     lines.push(`- Previous diets that failed (never repeat): ${diet.previousDietsFailed.trim()}`)
+  }
+  if (data?.supplements?.takesSupplements || data?.supplements?.current) {
+    lines.push(
+      `- Current supplements: takes ${data?.supplements?.takesSupplements ?? '—'}; list ${data?.supplements?.current ?? '—'}. Keep what they already take unless unsafe; do not invent extras they did not ask for.`
+    )
   }
   const training = data?.training
   if (training?.preferredTime?.trim()) {
@@ -654,13 +699,50 @@ function buildHardConstraintsSection(profile: OnboardingProfile): string {
     )
   }
   if (training?.canSquat) {
-    lines.push(`- Squats: ${getOnboardingLabel('can_squat', training.canSquat)}`)
+    lines.push(
+      `- Squats: ${getOnboardingLabel('can_squat', training.canSquat)}${
+        training.squatReps ? ` — capacity ${getOnboardingLabel('squat_reps', training.squatReps)}` : ''
+      }. Use this capacity for starting bodyweight / squat volume. Do not prescribe unbroken sets far above what they can do.`
+    )
   }
   if (training?.canPushup) {
-    lines.push(`- Push-ups: ${getOnboardingLabel('can_pushup', training.canPushup)}`)
+    lines.push(
+      `- Push-ups: ${getOnboardingLabel('can_pushup', training.canPushup)}${
+        training.pushupReps ? ` — capacity ${getOnboardingLabel('pushup_reps', training.pushupReps)}` : ''
+      }. Scale push-up progressions to this capacity.`
+    )
   }
   if (training?.canPullup) {
-    lines.push(`- Pull-ups: ${getOnboardingLabel('can_pullup', training.canPullup)}`)
+    lines.push(
+      `- Pull-ups: ${getOnboardingLabel('can_pullup', training.canPullup)}${
+        training.pullupReps ? ` — capacity ${getOnboardingLabel('pullup_reps', training.pullupReps)}` : ''
+      }. If they cannot do pull-ups, use regressions (assisted, inverted rows). Do not invent full pull-up sets.`
+    )
+  }
+  if (training?.cardioTime) {
+    lines.push(
+      `- Extra elevated cardio time: ${getOnboardingLabel('cardio_time', training.cardioTime)} — respect this budget.`
+    )
+  }
+  const cardioModes = (training?.cardioModes ?? [])
+    .map((mode) => getOnboardingLabel('cardio_modes', mode) || mode)
+    .filter(Boolean)
+  if (cardioModes.length > 0) {
+    lines.push(
+      `- Elevated cardio options they can do (HARD — only prescribe from this list unless empty/None): ${cardioModes.join(', ')}`
+    )
+  }
+  if (training?.inclineWalkAfterGym) {
+    lines.push(
+      `- Incline walk after gym: ${getOnboardingLabel('incline_walk_after_gym', training.inclineWalkAfterGym)}. If yes/sometimes, schedule post-lift incline walk when it fits the cardio budget.`
+    )
+  }
+  if (training?.hasSmartwatch) {
+    lines.push(
+      training.hasSmartwatch === 'yes'
+        ? '- Smartwatch / HR monitor: YES. Give a clear target heart-rate zone for elevated cardio (talk-test + about 120–150 bpm for most adults). Tell them to use the watch.'
+        : '- Smartwatch / HR monitor: NO. Do NOT invent a numeric bpm target. Give talk-test / breathing guidance only.'
+    )
   }
   if (training?.recentProgram?.trim()) {
     lines.push(`- Recent workout program: ${training.recentProgram.trim()}`)
@@ -711,10 +793,31 @@ function buildTrainingPreferencesSection(profile: OnboardingProfile): string {
     `- Session duration: ${training?.durationMinutes ? `${training.durationMinutes} min` : 'Not provided'}`,
     `- Preferred workout time: ${training?.preferredTime ? getOnboardingLabel('preferred_workout_time', training.preferredTime) : 'Not provided'}`,
     `- Extra cardio time: ${training?.cardioTime ? getOnboardingLabel('cardio_time', training.cardioTime) : 'Not provided'}`,
+    `- Elevated cardio options: ${(training?.cardioModes ?? []).length > 0 ? (training?.cardioModes ?? []).map((mode) => getOnboardingLabel('cardio_modes', mode) || mode).join(', ') : 'Not provided'}`,
+    `- Incline walk after gym: ${training?.inclineWalkAfterGym ? getOnboardingLabel('incline_walk_after_gym', training.inclineWalkAfterGym) : 'Not provided'}`,
+    `- Smartwatch / HR monitor: ${training?.hasSmartwatch ? getOnboardingLabel('has_smartwatch', training.hasSmartwatch) : 'Not provided'}`,
     `- Available equipment: ${equipment.length > 0 ? equipment.join(', ') : location === 'home' ? 'None / bodyweight only' : 'Gym stations listed above'}`,
-    `- Squats: ${training?.canSquat ? getOnboardingLabel('can_squat', training.canSquat) : 'Not provided'}`,
-    `- Push-ups: ${training?.canPushup ? getOnboardingLabel('can_pushup', training.canPushup) : 'Not provided'}`,
-    `- Pull-ups: ${training?.canPullup ? getOnboardingLabel('can_pullup', training.canPullup) : 'Not provided'}`,
+    `- Squats: ${
+      training?.canSquat
+        ? `${getOnboardingLabel('can_squat', training.canSquat)}${
+            training.squatReps ? ` · ${getOnboardingLabel('squat_reps', training.squatReps)}` : ''
+          }`
+        : 'Not provided'
+    }`,
+    `- Push-ups: ${
+      training?.canPushup
+        ? `${getOnboardingLabel('can_pushup', training.canPushup)}${
+            training.pushupReps ? ` · ${getOnboardingLabel('pushup_reps', training.pushupReps)}` : ''
+          }`
+        : 'Not provided'
+    }`,
+    `- Pull-ups: ${
+      training?.canPullup
+        ? `${getOnboardingLabel('can_pullup', training.canPullup)}${
+            training.pullupReps ? ` · ${getOnboardingLabel('pullup_reps', training.pullupReps)}` : ''
+          }`
+        : 'Not provided'
+    }`,
     `- Recent workout program: ${training?.recentProgram?.trim() || 'Not provided'}`,
     `- Favorite exercises / exercises to include: ${training?.favoriteExercises?.trim() || 'None specified'}`,
     `- Exercises to avoid: ${training?.exercisesDisliked?.trim() || 'None specified'}`,
@@ -722,6 +825,8 @@ function buildTrainingPreferencesSection(profile: OnboardingProfile): string {
     `- How hard each set should feel: ${workoutIntensityLabel(training?.workoutIntensity)}`,
     `- How much work in each session: ${workoutVolumeLabel(training?.workoutVolume)}`,
     `- Training experience: ${getOnboardingLabel('training_experience', profile.training_experience)}`,
+    '',
+    'Use the answers above literally. Do not guess cardio modalities, heart-rate targets, or bodyweight capacities they did not report.',
   ]
 
   return lines.join('\n')

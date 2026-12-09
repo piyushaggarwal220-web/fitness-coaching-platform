@@ -116,6 +116,12 @@ export type OnboardingData = {
     preferredTime?: string | null
     /** Time for extra elevated-heart-rate cardio: plenty | limited | none. */
     cardioTime?: string | null
+    /** Preferred elevated cardio modes (incline_walk, running, skipping, cycling, …). */
+    cardioModes?: string[] | null
+    /** yes | no | sometimes — incline walk after lifting when they have gym access. */
+    inclineWalkAfterGym?: string | null
+    /** yes | no — owns a smartwatch / HR monitor for cardio targets. */
+    hasSmartwatch?: string | null
     equipmentAvailable?: string[] | null
     /** Named gym stations the client confirmed are in their gym. */
     gymStations?: string[] | null
@@ -131,10 +137,16 @@ export type OnboardingData = {
     exercisesDisliked?: string | null
     /** yes | with_modification | no */
     canSquat?: string | null
+    /** Unbroken squat capacity band when they can squat. */
+    squatReps?: string | null
     /** yes | with_modification | no */
     canPushup?: string | null
+    /** Unbroken push-up capacity band when they can do push-ups. */
+    pushupReps?: string | null
     /** yes | with_modification | no */
     canPullup?: string | null
+    /** Unbroken pull-up capacity band when they can do pull-ups. */
+    pullupReps?: string | null
     /** Recent or current workout program description (or "None"). */
     recentProgram?: string | null
     /**
@@ -359,6 +371,12 @@ export type OnboardingFormData = {
   preferred_workout_time: string
   /** Extra elevated cardio time: plenty | limited | none. */
   cardio_time: string
+  /** Preferred elevated cardio modes. */
+  cardio_modes: string[]
+  /** yes | no | sometimes */
+  incline_walk_after_gym: string
+  /** yes | no */
+  has_smartwatch: string
   equipment_available: string[]
   gym_stations: string[]
   dumbbell_max_kg: string
@@ -370,10 +388,14 @@ export type OnboardingFormData = {
   exercises_disliked: string
   /** yes | with_modification | no — can comfortably squat */
   can_squat: string
+  /** Unbroken squat capacity: 1_5 | 6_10 | 11_20 | 21_30 | 30_plus */
+  squat_reps: string
   /** yes | with_modification | no — can comfortably do push-ups */
   can_pushup: string
+  pushup_reps: string
   /** yes | with_modification | no — can comfortably do pull-ups */
   can_pullup: string
+  pullup_reps: string
   /** Recent workout program description, or "None" */
   recent_program: string
   /**

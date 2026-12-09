@@ -1050,7 +1050,7 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
           'Diet copied the same meals onto every day even though the client asked for variety.'
         if (attempt < maxAttempts - 1) {
           completenessHint =
-            'Client asked for meal variety. Rotate only foods from their current breakfast, lunch, dinner, and snacks. Do not invent a new dish or a different cuisine.'
+            'Client asked for meal variety. Prefer rotating foods from their intake meals, favorites, fruits, and vegetables. Do not invent a random cuisine. Coach-named foods still win.'
           continue
         }
         throw new GeneratePlanError(

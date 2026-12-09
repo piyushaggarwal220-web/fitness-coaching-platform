@@ -1,9 +1,9 @@
 /**
  * Extra elevated-heart-rate cardio by how much time the client can give it.
  *
- * Onboarding asks `training.cardioTime`. The cardio section is built here,
- * deterministically, so the model cannot drift on minutes or sessions.
- * Clients without an answer still get elevated cardio via DEFAULT_ELEVATED_CARDIO_TIER.
+ * Onboarding asks `training.cardioTime`, preferred modes, incline-walk after
+ * gym, and smartwatch. The cardio section is built here so the model cannot
+ * invent modalities the client cannot do.
  *
  * Tracker contract: every non-steps line becomes one cardio item, and its
  * activity name is the text before the first ":" or "-". Keep the elevated
@@ -18,16 +18,45 @@ import { defaultDailyStepTarget, extractStepCount, formatStepsOnlyCardio } from 
 export const CARDIO_TIER_VALUES = ['plenty', 'limited', 'none'] as const
 export type CardioTier = (typeof CARDIO_TIER_VALUES)[number]
 
+export type CardioMode =
+  | 'incline_walk'
+  | 'running'
+  | 'skipping'
+  | 'cycling'
+  | 'rowing'
+  | 'stair_climber'
+  | 'elliptical'
+  | 'none'
+
 /** Structural subset of the onboarding profile this module reads. */
 export type CardioTierSource = {
   injuries?: string | null
   medical_notes?: string | null
   onboarding_data?: {
-    training?: { cardioTime?: string | null; exercisesDisliked?: string | null } | null
+    training?: {
+      cardioTime?: string | null
+      cardioModes?: string[] | null
+      inclineWalkAfterGym?: string | null
+      hasSmartwatch?: string | null
+      exercisesDisliked?: string | null
+      location?: string | null
+    } | null
     lifestyle?: { dailySteps?: string | null } | null
     medical?: { conditions?: string | null } | null
   } | null
 } | null | undefined
+
+const MODE_PHRASE: Record<Exclude<CardioMode, 'none'>, string> = {
+  incline_walk: 'incline walk',
+  running: 'running / jogging',
+  skipping: 'skipping rope',
+  cycling: 'stationary bike / cycling',
+  rowing: 'rowing machine',
+  stair_climber: 'stair climber',
+  elliptical: 'elliptical',
+}
+
+const HIGH_IMPACT_MODES = new Set<CardioMode>(['running', 'skipping', 'stair_climber'])
 
 const ELEVATED_CARDIO_LINE: Record<CardioTier, string> = {
   plenty:
@@ -46,6 +75,12 @@ const ELEVATED_CARDIO_LINE_LOW_IMPACT: Record<CardioTier, string> = {
     'Elevated cardio: 15 min a day. Pick one each day. At home: brisk marching on the spot, or seated arm cycling. At the gym: stationary bike, rowing machine, or incline walk.',
   none:
     'Elevated cardio: 10 min, 2 days a week. Pick one: brisk marching on the spot or seated arm cycling at home, or stationary bike or rowing machine at the gym. On training days, finish with 3 to 5 minutes of any of these.',
+}
+
+const TIER_MINUTES: Record<CardioTier, { minutes: number; cadence: string }> = {
+  plenty: { minutes: 30, cadence: '5 days a week (150 min a week)' },
+  limited: { minutes: 15, cadence: 'a day' },
+  none: { minutes: 10, cadence: '2 days a week' },
 }
 
 /** Joint words that rule out high-impact cardio. "None" and blank answers do not match. */
@@ -113,14 +148,93 @@ export function hasElevatedCardioLine(text: string | null | undefined): boolean 
   return /^\s*elevated cardio\b/im.test(text ?? '')
 }
 
+export function preferredCardioModes(source: CardioTierSource): CardioMode[] {
+  const raw = source?.onboarding_data?.training?.cardioModes ?? []
+  return raw.filter(
+    (value): value is CardioMode =>
+      typeof value === 'string' && (value === 'none' || value in MODE_PHRASE)
+  )
+}
+
+function usablePreferredModes(source: CardioTierSource, lowImpact: boolean): Exclude<CardioMode, 'none'>[] {
+  const preferred = preferredCardioModes(source).filter((mode): mode is Exclude<CardioMode, 'none'> => mode !== 'none')
+  if (preferred.length === 0) return []
+  const avoidRow = avoidsForwardLeanCardio(source)
+  return preferred.filter((mode) => {
+    if (lowImpact && HIGH_IMPACT_MODES.has(mode)) return false
+    if (avoidRow && mode === 'rowing') return false
+    return true
+  })
+}
+
+function buildPreferredElevatedLine(
+  tier: CardioTier,
+  modes: Exclude<CardioMode, 'none'>[]
+): string {
+  const { minutes, cadence } = TIER_MINUTES[tier]
+  const list =
+    modes.length === 1
+      ? MODE_PHRASE[modes[0]!]
+      : modes.map((mode) => MODE_PHRASE[mode]).join(', ').replace(/, ([^,]+)$/, ', or $1')
+  if (tier === 'none') {
+    return `Elevated cardio: ${minutes} min, ${cadence}. Use only: ${list}. On training days, finish with 3 to 5 minutes of any of these.`
+  }
+  if (tier === 'limited') {
+    return `Elevated cardio: ${minutes} min ${cadence}. Pick one each day from what you can do: ${list}.`
+  }
+  return `Elevated cardio: ${minutes} min, ${cadence}. Choose from what you can do: ${list}.`
+}
+
+function inclineWalkAfterGymLine(source: CardioTierSource): string | null {
+  const answer = source?.onboarding_data?.training?.inclineWalkAfterGym
+  if (answer === 'yes') {
+    return 'After lifting: finish with an incline walk when you have time at the gym.'
+  }
+  if (answer === 'sometimes') {
+    return 'After lifting: add an incline walk on days you have the extra time.'
+  }
+  return null
+}
+
+function heartRateGuidanceLine(source: CardioTierSource): string {
+  const hasWatch = source?.onboarding_data?.training?.hasSmartwatch === 'yes'
+  if (hasWatch) {
+    return 'Heart rate: use your smartwatch. Target a zone where breathing is hard but you can still speak short phrases (about 120–150 bpm for most adults). Stay in that range for the elevated block.'
+  }
+  return 'Heart rate: no watch on file. Use the talk test — breathe hard but still speak short phrases. Slow down if you cannot talk. Do not invent a numeric bpm target.'
+}
+
 /**
  * Full cardio section text for a tier. Steps line first when the tier keeps steps.
  * Pass `lowImpact` true for clients with a joint limit.
  */
-export function buildCardioPlanText(tier: CardioTier, steps: number | null, lowImpact = false): string {
+export function buildCardioPlanText(
+  tier: CardioTier,
+  steps: number | null,
+  lowImpact = false,
+  source: CardioTierSource = null
+): string {
   const lines: string[] = []
   if (tierKeepsSteps(tier) && steps != null) lines.push(formatStepsOnlyCardio(steps))
-  lines.push(lowImpact ? ELEVATED_CARDIO_LINE_LOW_IMPACT[tier] : ELEVATED_CARDIO_LINE[tier])
+
+  const preferred = usablePreferredModes(source, lowImpact)
+  let elevated =
+    preferred.length > 0
+      ? buildPreferredElevatedLine(tier, preferred)
+      : lowImpact
+        ? ELEVATED_CARDIO_LINE_LOW_IMPACT[tier]
+        : ELEVATED_CARDIO_LINE[tier]
+
+  if (avoidsForwardLeanCardio(source)) {
+    elevated = withoutRowing(elevated)
+  }
+
+  lines.push(elevated)
+  const incline = inclineWalkAfterGymLine(source)
+  if (incline) lines.push(incline)
+  if (source?.onboarding_data?.training?.hasSmartwatch) {
+    lines.push(heartRateGuidanceLine(source))
+  }
   return lines.join('\n')
 }
 
@@ -134,6 +248,5 @@ export function applyCardioTierToText(source: CardioTierSource, cardioText: stri
   const steps = tierKeepsSteps(tier)
     ? (extractStepCount(cardioText) ?? defaultDailyStepTarget(habit))
     : null
-  const text = buildCardioPlanText(tier, steps, hasLowerLimbJointLimit(source))
-  return avoidsForwardLeanCardio(source) ? withoutRowing(text) : text
+  return buildCardioPlanText(tier, steps, hasLowerLimbJointLimit(source), source)
 }

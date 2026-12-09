@@ -3,10 +3,12 @@ import { parseCardioTier } from '@/lib/ai/cardio-tiers'
 import { validateCoachPersonalities } from '@/lib/coach-personality'
 import { validateSelectedPlanGoals } from '@/lib/plan-goals'
 import {
+  movementNeedsRepCount,
   parseTrainingDaysPerWeek,
   proteinDaysNeedWeekdays,
   STRUGGLE_OPTIONS,
   trainingDaysNeedWeekdays,
+  trainsAtGym,
   type SavedPhotoUrls,
 } from '@/lib/onboarding'
 
@@ -108,6 +110,29 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
     hint: 'This is separate from your lifting session. Pick what you can keep up every week.',
   },
   {
+    id: 'cardio_modes',
+    step: 8,
+    section: 'Training',
+    title: 'Which elevated cardio options can you do?',
+    hint: 'Tick all that apply — incline walk, running, skipping, cycling, and more.',
+  },
+  {
+    id: 'incline_walk_after_gym',
+    step: 8,
+    section: 'Training',
+    title: 'Can you do an incline walk after the gym?',
+    hint: 'After lifting, on a treadmill or steep walk.',
+    when: (form) =>
+      form.cardio_time !== 'none' && trainsAtGym(form.training_location),
+  },
+  {
+    id: 'has_smartwatch',
+    step: 8,
+    section: 'Training',
+    title: 'Do you have a smartwatch or heart-rate monitor?',
+    hint: 'If yes, we can set a target heart-rate zone. If no, we use simple breathing cues.',
+  },
+  {
     id: 'workout_split',
     step: 8,
     section: 'Training',
@@ -130,10 +155,44 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
   },
   { id: 'equipment', step: 9, section: 'Training', title: 'What equipment do you have?' },
   {
-    id: 'movement',
+    id: 'can_squat',
     step: 10,
     section: 'Training',
-    title: 'How comfortable are squats, push-ups, and pull-ups?',
+    title: 'Can you do squats?',
+    hint: 'Bodyweight or with a bar — what you can do today.',
+  },
+  {
+    id: 'squat_reps',
+    step: 10,
+    section: 'Training',
+    title: 'How many unbroken squats can you do?',
+    when: (form) => movementNeedsRepCount(form.can_squat),
+  },
+  {
+    id: 'can_pushup',
+    step: 10,
+    section: 'Training',
+    title: 'Can you do push-ups?',
+  },
+  {
+    id: 'pushup_reps',
+    step: 10,
+    section: 'Training',
+    title: 'How many unbroken push-ups can you do?',
+    when: (form) => movementNeedsRepCount(form.can_pushup),
+  },
+  {
+    id: 'can_pullup',
+    step: 10,
+    section: 'Training',
+    title: 'Can you do pull-ups?',
+  },
+  {
+    id: 'pullup_reps',
+    step: 10,
+    section: 'Training',
+    title: 'How many unbroken pull-ups can you do?',
+    when: (form) => movementNeedsRepCount(form.can_pullup),
   },
   {
     id: 'recent_program',
@@ -457,6 +516,18 @@ export function validateIntakeQuestion(
       return parseCardioTier(form.cardio_time)
         ? null
         : 'Please choose how much time you can give to elevated heart-rate cardio.'
+    case 'cardio_modes':
+      return (form.cardio_modes ?? []).length > 0
+        ? null
+        : 'Select which elevated cardio options you can do, or None of these yet.'
+    case 'incline_walk_after_gym':
+      return form.incline_walk_after_gym
+        ? null
+        : 'Please say whether you can do an incline walk after the gym.'
+    case 'has_smartwatch':
+      return form.has_smartwatch
+        ? null
+        : 'Please say whether you have a smartwatch or heart-rate monitor.'
     case 'workout_split':
       return form.workout_split_preference
         ? null
@@ -475,11 +546,18 @@ export function validateIntakeQuestion(
       }
       return null
     }
-    case 'movement':
-      if (!form.can_squat) return 'Please answer whether you can comfortably perform squats.'
-      if (!form.can_pushup) return 'Please answer whether you can comfortably perform push-ups.'
-      if (!form.can_pullup) return 'Please answer whether you can comfortably perform pull-ups.'
-      return null
+    case 'can_squat':
+      return form.can_squat ? null : 'Please answer whether you can do squats.'
+    case 'squat_reps':
+      return form.squat_reps ? null : 'How many unbroken squats can you do?'
+    case 'can_pushup':
+      return form.can_pushup ? null : 'Please answer whether you can do push-ups.'
+    case 'pushup_reps':
+      return form.pushup_reps ? null : 'How many unbroken push-ups can you do?'
+    case 'can_pullup':
+      return form.can_pullup ? null : 'Please answer whether you can do pull-ups.'
+    case 'pullup_reps':
+      return form.pullup_reps ? null : 'How many unbroken pull-ups can you do?'
     case 'recent_program':
       return form.recent_program.trim()
         ? null

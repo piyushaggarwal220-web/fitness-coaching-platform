@@ -135,7 +135,12 @@ export function applyLifestyleGuidance(
   const beforeCardio = plan.cardio_plan ?? ''
   const cardio_plan = keepExistingCardio
     ? beforeCardio
-    : buildCardioPlanText(tier, keepsSteps ? (existingSteps ?? defaultDailyStepTarget(habit)) : null, lowImpact)
+    : buildCardioPlanText(
+        tier,
+        keepsSteps ? (existingSteps ?? defaultDailyStepTarget(habit)) : null,
+        lowImpact,
+        profile
+      )
   const addedElevatedCardio = !hasElevatedCardioLine(beforeCardio) && hasElevatedCardioLine(cardio_plan)
 
   const beforeNotes = plan.coach_notes ?? ''

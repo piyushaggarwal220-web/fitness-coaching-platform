@@ -396,9 +396,10 @@ export function autoDietCoachInstruction(profile: CalorieProfile): string {
 /** Default when coach opens diet AI edit with no notes — preserve current plan. */
 export function autoDietModifyInstruction(profile: CalorieProfile): string {
   return [
-    'Modify the current diet plan below — do not replace it with a completely different week of meals.',
-    'Keep the same foods, timings, and structure for every meal not affected by Hard Constraints.',
+    'Modify the current diet plan below — do not invent a random unrelated menu.',
+    'Keep timings and structure for meals you are not fixing.',
     'Fix any diet preference, allergy, or dislike violations from Hard Constraints.',
+    'Baseline intake meals are not a hostel/mess lock — change foods when the active plan or Hard Constraints require it.',
     'Keep the same daily calorie average unless it is clearly wrong for this client.',
     formatCalorieGuidanceBlock(profile),
     'No edit meta.',
