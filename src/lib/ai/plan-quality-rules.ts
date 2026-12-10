@@ -1,5 +1,5 @@
 /** Bump this when protein/calorie/volume prompt rules change so cached hard-constraints refresh. */
-export const PLAN_QUALITY_RULES_VERSION = 'medical-never-cancel-training-v39'
+export const PLAN_QUALITY_RULES_VERSION = 'intake-available-days-supplements-v40'
 
 export const WORKOUT_MUST_TRAIN_RULES = [
   'TRAINING MUST BE DELIVERED (non-negotiable):',

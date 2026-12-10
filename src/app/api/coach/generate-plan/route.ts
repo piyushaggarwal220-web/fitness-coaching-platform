@@ -396,7 +396,11 @@ export async function POST(request: Request) {
         formData = cardio
       }
     } else if (actionId === 'initial_supplements' || actionId === 'review_update_supplements') {
-      const supplements = generatedSupplementFormData(result.generatedPlan, clientId)
+      const supplements = generatedSupplementFormData(
+        result.generatedPlan,
+        clientId,
+        profile as OnboardingProfile
+      )
       if (activePlan && actionId === 'review_update_supplements') {
         const active = planToForm(activePlan)
         formData = mergePlanForms(active, {

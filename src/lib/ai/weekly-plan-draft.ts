@@ -611,7 +611,11 @@ export async function generateWeeklyPlanDraft(input: {
           inputTokens: supplementResult.inputTokens,
           outputTokens: supplementResult.outputTokens,
         })
-        supplementForm = generatedSupplementFormData(supplementResult.generatedPlan, input.clientId)
+        supplementForm = generatedSupplementFormData(
+          supplementResult.generatedPlan,
+          input.clientId,
+          profileTyped
+        )
       } catch {
         // Keep existing supplements if the dedicated step fails.
       }

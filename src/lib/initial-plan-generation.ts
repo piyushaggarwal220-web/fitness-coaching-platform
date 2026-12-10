@@ -507,7 +507,7 @@ export async function processInitialPlanGeneration(jobId: string): Promise<void>
         ? generatedCardioFormData(cardioResult.generatedPlan, profile.id, null, profile)
         : null
       const supplements = supplementResult
-        ? generatedSupplementFormData(supplementResult.generatedPlan, profile.id)
+        ? generatedSupplementFormData(supplementResult.generatedPlan, profile.id, profile)
         : null
 
       if (cardio || supplements) {

@@ -3,8 +3,9 @@ import { applyCardioTierToText, type CardioTierSource } from '@/lib/ai/cardio-ti
 import { normalizeCardioPlanToSteps } from '@/lib/ai/cardio-steps'
 import { syncStoredDietText } from '@/lib/ai/nutrition-macro-sync'
 import { stripClientWeekHandoffLanguage } from '@/lib/ai/plan-prose-guards'
+import { normalizeSupplementPlanForProfile } from '@/lib/ai/supplement-intake'
 import { applyParsedSectionsToFormData } from '@/lib/plan-section-parser'
-import type { PlanFormData } from '@/types/database'
+import type { OnboardingProfile, PlanFormData } from '@/types/database'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -311,13 +312,18 @@ export function generatedCardioFormData(
   }
 }
 
-export function generatedSupplementFormData(generated: GeneratedPlan, clientId: string): PlanFormData {
+export function generatedSupplementFormData(
+  generated: GeneratedPlan,
+  clientId: string,
+  profile?: Pick<OnboardingProfile, 'onboarding_data'> | null
+): PlanFormData {
   const full = generatedPlanToFormData(generated, clientId, { title: 'Supplement Plan (Draft)' })
   return {
     ...full,
     workout_plan: '',
     nutrition_plan: '',
     cardio_plan: '',
+    supplement_plan: normalizeSupplementPlanForProfile(full.supplement_plan, profile),
   }
 }
 

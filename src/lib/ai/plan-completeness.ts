@@ -33,6 +33,7 @@ const DAY_HEADER_RE =
 
 export type PlanCompletenessOptions = {
   mode: CompletenessMode
+  /** @deprecated Prefer availableDays / daysPerWeek via resolveExpectedTrainingSessionCount. Kept for callers. */
   expectedTrainingDays?: number | null
   workoutEnvironment?: WorkoutEnvironment
 }
@@ -89,11 +90,16 @@ function workoutProseFromPlan(plan: CompletenessPlan): string {
   return parts.filter(Boolean).join('\n')
 }
 
-export function resolveExpectedTrainingDays(
+/**
+ * How many strength sessions the client asked for.
+ * Uses selected availableDays when present; never forces 7 sessions for home clients.
+ */
+export function resolveExpectedTrainingSessionCount(
   daysPerWeek: string | number | null | undefined,
-  environment: WorkoutEnvironment
+  availableDays?: string[] | null
 ): number {
-  if (environment === 'home') return 7
+  const fromAvailable = (availableDays ?? []).filter(Boolean).length
+  if (fromAvailable > 0) return Math.min(7, fromAvailable)
   const n =
     typeof daysPerWeek === 'number'
       ? daysPerWeek
@@ -103,8 +109,22 @@ export function resolveExpectedTrainingDays(
 }
 
 /**
+ * Calendar labels required in the workout prose (always a full week).
+ * Kept name-compatible with older callers that treated this as "training days".
+ * Home no longer forces 7 *sessions* — only 7 labeled calendar days via assessPlanCompleteness.
+ */
+export function resolveExpectedTrainingDays(
+  daysPerWeek: string | number | null | undefined,
+  _environment: WorkoutEnvironment,
+  availableDays?: string[] | null
+): number {
+  return resolveExpectedTrainingSessionCount(daysPerWeek, availableDays)
+}
+
+/**
  * Reject incomplete diet/workout weeks before they reach clients.
- * Diet must explicitly label all 7 days. Gym workouts must cover training days/week.
+ * Diet and workout must explicitly label all 7 calendar days.
+ * Non-training weekdays belong as Rest — never invent extra training days to "fill" the week.
  */
 export function assessPlanCompleteness(
   plan: CompletenessPlan,
@@ -144,19 +164,17 @@ export function assessPlanCompleteness(
   }
 
   if (needsWorkout) {
-    const expected = resolveExpectedTrainingDays(
-      options.expectedTrainingDays,
-      options.workoutEnvironment ?? 'gym'
-    )
-    const structuredCount = plan.workout_plan.days.length
-    const labeledCount = workoutDays.length
-    const covered = Math.max(structuredCount, labeledCount)
-    if (covered < expected) {
+    const weekdaysFound = WEEKDAYS.filter((d) => workoutDays.includes(d))
+    const dayNFound = workoutDays.filter((d) => /^day\s*\d+$/.test(d))
+    const completeByWeekday = weekdaysFound.length >= 7
+    const completeByDayN = dayNFound.length >= 7
+    if (!completeByWeekday && !completeByDayN) {
+      const found = workoutDays.length > 0 ? workoutDays.join(', ') : 'none'
       return {
         ok: false,
-        error: `Workout plan is incomplete: need ${expected} training day${expected === 1 ? '' : 's'} (got ${covered}). Label each day as Day 1 (Monday), Day 2 (Tuesday), ….`,
+        error: `Workout plan is incomplete: label all 7 calendar days as Day 1 (Monday) through Day 7 (Sunday). Put Rest on days the client does not train — do not add extra training days. Found: ${found}.`,
         dietDayCount: dietDays.length,
-        workoutDayCount: covered,
+        workoutDayCount: Math.max(weekdaysFound.length, dayNFound.length),
         dietDays,
         workoutDays,
       }

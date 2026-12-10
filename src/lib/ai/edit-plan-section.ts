@@ -658,14 +658,14 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
           }
           throw new ClaudeResponseError(withholdErr)
         }
-        if (input.section === 'workout' && input.profile && source !== 'coach') {
+        if (input.section === 'workout' && input.profile) {
           const dayErr = workoutViolatesAvailableDays(
             revisedText,
             input.profile.onboarding_data?.training?.availableDays
           )
           if (dayErr) {
             if (attempt < maxAttempts - 1) {
-              dietRetryHint = `${dayErr} Rewrite the full week with Day 1 (Monday) through Day 7 (Sunday).`
+              dietRetryHint = `${dayErr} Rewrite the full week with Day 1 (Monday) through Day 7 (Sunday). Put Rest on every non-training weekday.`
               continue
             }
             throw new ClaudeResponseError(dayErr)

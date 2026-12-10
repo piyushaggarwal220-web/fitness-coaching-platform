@@ -351,7 +351,8 @@ const LIBRARY_SUPPLEMENT_OUTPUT_INSTRUCTIONS = [
   'You MUST respond with ONLY valid JSON — no markdown fences, no commentary, no preamble.',
   'The JSON must match this exact top-level structure:',
   PLAN_JSON_SCHEMA,
-  '- Put the full client-facing supplement plan in supplement_plan.items (non-empty unless truly none are appropriate).',
+  '- If the client takes NO supplements (takes_supplements = no / none), return supplement_plan.items as [] — never invent creatine, whey, or other stacks.',
+  '- Otherwise put the client-facing supplement plan in supplement_plan.items.',
   '- Each item should include name, dose/dosage, and optional notes (timing, optional vs required).',
   '- Set workout_plan.overview to "N/A" and workout_plan.days to [].',
   '- Set nutrition_plan calories/protein/carbs/fat to 0 and nutrition_plan.meals to [].',
@@ -372,8 +373,8 @@ function dedicatedSupportPlanTemplate(actionId?: CoachAiActionId): string | null
   if (actionId === 'initial_supplements' || actionId === 'review_update_supplements') {
     return [
       'Create a standalone supplement plan for this client.',
-      'Fill supplement_plan.items with name, dose, and timing notes.',
-      'If no supplements are appropriate, return items: [] and explain nothing else.',
+      'If they marked takes supplements = no / none, return items: [] only — do not invent creatine or any stack.',
+      'Otherwise fill supplement_plan.items with name, dose, and timing notes.',
       'Do not write a diet meal plan or workout.',
       'Leave workout_plan overview as N/A, nutrition meals empty, and cardio_plan.sessions empty.',
     ].join(' ')
@@ -844,7 +845,8 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
   const workoutEnvironment = resolveWorkoutEnvironment(input.profile)
   const expectedTrainingDays = resolveExpectedTrainingDays(
     input.profile.onboarding_data?.training?.daysPerWeek,
-    workoutEnvironment
+    workoutEnvironment,
+    input.profile.onboarding_data?.training?.availableDays
   )
   let completenessHint: string | null = null
 
@@ -1013,29 +1015,34 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
     if (
       !supportSection &&
       providerMode !== 'mock' &&
-      (input.actionId === 'initial_workout' || input.actionId === 'review_update_workout') &&
       (validationMode === 'workout_focus' || validationMode === 'full')
     ) {
-      const checkinNote = combineCheckinFreeText(
-        input.latestCheckin,
-        input.sameWeekMidWeekCheckin
-      )
-      const structure = assessWorkoutStructure(
-        workoutProse(plan),
-        input.activePlan?.workout_plan,
-        checkinNote,
-        workoutEnvironment
-      )
-      if (structure.length > 0) {
-        lastValidationError = structure[0] ?? 'Workout structure failed.'
-        completenessHint = buildDiagnoseHint({
-          attempt: attempt + 1,
-          stage: 'completeness',
-          reason: structure.join(' '),
-        })
-        continue
-      }
       const prose = workoutProse(plan)
+      if (
+        input.actionId === 'initial_workout' ||
+        input.actionId === 'review_update_workout' ||
+        !input.actionId
+      ) {
+        const checkinNote = combineCheckinFreeText(
+          input.latestCheckin,
+          input.sameWeekMidWeekCheckin
+        )
+        const structure = assessWorkoutStructure(
+          prose,
+          input.activePlan?.workout_plan,
+          checkinNote,
+          workoutEnvironment
+        )
+        if (structure.length > 0) {
+          lastValidationError = structure[0] ?? 'Workout structure failed.'
+          completenessHint = buildDiagnoseHint({
+            attempt: attempt + 1,
+            stage: 'completeness',
+            reason: structure.join(' '),
+          })
+          continue
+        }
+      }
       if (workoutWithholdsTraining(prose)) {
         lastValidationError =
           'Workout withheld training for medical reasons. Prescribe real training days with cues instead.'

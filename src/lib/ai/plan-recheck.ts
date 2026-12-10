@@ -11,6 +11,10 @@ import {
   assessPlanCompleteness,
   resolveExpectedTrainingDays,
 } from '@/lib/ai/plan-completeness'
+import {
+  workoutViolatesAvailableDays,
+  workoutWithholdsTraining,
+} from '@/lib/ai/medical-plan-constraints'
 import { resolveWorkoutEnvironment } from '@/lib/ai/workout-prompt-selection'
 import type { OnboardingProfile, PlanFormData } from '@/types/database'
 
@@ -89,9 +93,11 @@ function parseRecheckResponse(text: string): PlanRecheckResult {
 function buildHardConstraints(profile: OnboardingProfile): string {
   const targets = resolveClientCalorieTargets(profile)
   const env = resolveWorkoutEnvironment(profile)
+  const availableDays = (profile.onboarding_data?.training?.availableDays ?? []).filter(Boolean)
   const trainingDays = resolveExpectedTrainingDays(
     profile.onboarding_data?.training?.daysPerWeek,
-    env
+    env,
+    availableDays
   )
   const lines = [
     `Diet preference: ${profile.diet_preference || 'not set'}`,
@@ -99,9 +105,12 @@ function buildHardConstraints(profile: OnboardingProfile): string {
     `Injuries: ${profile.injuries?.trim() || 'none noted'}`,
     `Workout environment: ${env}`,
     `Expected training days/week: ${trainingDays}`,
+    availableDays.length
+      ? `Training weekdays only: ${availableDays.join(', ')} — all other days Rest`
+      : null,
     `Fitness goal: ${profile.fitness_goal || 'not set'}`,
     'Medical conditions must NEVER cancel training days. Reject Rest-only / 0-session / medical-clearance weeks. Keep workouts and add breathing or joint cues instead.',
-  ]
+  ].filter(Boolean) as string[]
   if (targets) {
     lines.push(
       `Calorie target ~${targets.preferred} kcal (floor ${targets.floorKcal}, maintenance ~${targets.maintenance})`
@@ -140,9 +149,11 @@ export async function recheckInitialPlan(input: {
 
   // Deterministic gate before spending tokens on the AI recheck.
   const env = resolveWorkoutEnvironment(input.profile)
+  const availableDays = input.profile.onboarding_data?.training?.availableDays
   const expectedTrainingDays = resolveExpectedTrainingDays(
     input.profile.onboarding_data?.training?.daysPerWeek,
-    env
+    env,
+    availableDays
   )
   const completeness = assessPlanCompleteness(
     {
@@ -156,6 +167,19 @@ export async function recheckInitialPlan(input: {
       pass: false,
       fixes: [completeness.error ?? 'Plan incomplete — fill every required day.'],
     }
+  }
+
+  if (workoutWithholdsTraining(workout)) {
+    return {
+      pass: false,
+      fixes: [
+        'Workout withheld training for medical reasons. Prescribe real training days with safety cues instead of Rest-only / clearance holds.',
+      ],
+    }
+  }
+  const dayErr = workoutViolatesAvailableDays(workout, availableDays)
+  if (dayErr) {
+    return { pass: false, fixes: [dayErr] }
   }
 
   const userPrompt = [

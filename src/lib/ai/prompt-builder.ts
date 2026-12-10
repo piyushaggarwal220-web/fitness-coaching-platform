@@ -693,10 +693,23 @@ export function buildDietHardConstraintsSection(profile: OnboardingProfile): str
   if (diet?.previousDietsFailed?.trim()) {
     lines.push(`- Previous diets that failed (never repeat): ${diet.previousDietsFailed.trim()}`)
   }
-  if (data?.supplements?.takesSupplements || data?.supplements?.current) {
-    lines.push(
-      `- Current supplements: takes ${data?.supplements?.takesSupplements ?? '—'}; list ${data?.supplements?.current ?? '—'}. Keep what they already take unless unsafe; do not invent extras they did not ask for.`
-    )
+  {
+    const takes = data?.supplements?.takesSupplements?.trim().toLowerCase() ?? ''
+    const current = data?.supplements?.current?.trim() ?? ''
+    const takesNone =
+      takes === 'no' ||
+      takes === 'none' ||
+      /^none$/i.test(current) ||
+      current.toLowerCase() === 'n/a'
+    if (takesNone) {
+      lines.push(
+        '- Supplements (HARD): client takes NONE. Supplement plan must be empty / "None". Never invent creatine, whey, vitamins, or any new stack.'
+      )
+    } else if (takes || current) {
+      lines.push(
+        `- Current supplements: takes ${data?.supplements?.takesSupplements ?? '—'}; list ${current || '—'}. Keep what they already take unless unsafe; do not invent extras they did not ask for.`
+      )
+    }
   }
   const training = data?.training
   if (training?.preferredTime?.trim()) {
