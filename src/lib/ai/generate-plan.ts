@@ -58,7 +58,10 @@ import {
   WORKOUT_SECTION_PROMPT_RULES,
   WORKOUT_VOLUME_PROMPT_RULES,
 } from '@/lib/ai/plan-quality-rules'
-import { workoutWithholdsTraining } from '@/lib/ai/medical-plan-constraints'
+import {
+  workoutViolatesAvailableDays,
+  workoutWithholdsTraining,
+} from '@/lib/ai/medical-plan-constraints'
 import { profileToComplexityInput } from '@/lib/complexity/profile-input'
 import {
   getPromptCategoryForAction,
@@ -1029,6 +1032,30 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
           attempt: attempt + 1,
           stage: 'completeness',
           reason: structure.join(' '),
+        })
+        continue
+      }
+      const prose = workoutProse(plan)
+      if (workoutWithholdsTraining(prose)) {
+        lastValidationError =
+          'Workout withheld training for medical reasons. Prescribe real training days with cues instead.'
+        completenessHint = buildDiagnoseHint({
+          attempt: attempt + 1,
+          stage: 'completeness',
+          reason: lastValidationError,
+        })
+        continue
+      }
+      const dayErr = workoutViolatesAvailableDays(
+        prose,
+        input.profile.onboarding_data?.training?.availableDays
+      )
+      if (dayErr) {
+        lastValidationError = dayErr
+        completenessHint = buildDiagnoseHint({
+          attempt: attempt + 1,
+          stage: 'completeness',
+          reason: dayErr,
         })
         continue
       }

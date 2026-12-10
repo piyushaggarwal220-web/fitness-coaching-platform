@@ -34,8 +34,14 @@ import {
   WORKOUT_SECTION_PROMPT_RULES,
   WORKOUT_VOLUME_PROMPT_RULES,
 } from '@/lib/ai/plan-quality-rules'
-import { workoutWithholdsTraining } from '@/lib/ai/medical-plan-constraints'
-import { buildDietHardConstraintsSection } from '@/lib/ai/prompt-builder'
+import {
+  workoutViolatesAvailableDays,
+  workoutWithholdsTraining,
+} from '@/lib/ai/medical-plan-constraints'
+import {
+  buildDietHardConstraintsSection,
+  buildWorkoutHardConstraintsSection,
+} from '@/lib/ai/prompt-builder'
 import { enforceDietPreference, dietScanOptionsFromProfile } from '@/lib/ai/diet-preference-guard'
 import { applyDietPlanRepair } from '@/lib/ai/diet-plan-repair'
 import { normalizeAiPlanProse } from '@/lib/ai/plan-format'
@@ -368,6 +374,14 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
           )
         : buildDietHardConstraintsSection(input.profile as OnboardingProfile)
       : null,
+    input.section === 'workout' && input.profile
+      ? source === 'coach'
+        ? buildWorkoutHardConstraintsSection(input.profile as OnboardingProfile).replace(
+            '## Workout Hard Constraints (MUST obey — never violate)',
+            '## Profile workout background (yields to coach instruction on any conflict)'
+          )
+        : buildWorkoutHardConstraintsSection(input.profile as OnboardingProfile)
+      : null,
     standingBlock || null,
     '',
     source === 'coach'
@@ -643,6 +657,19 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
             continue
           }
           throw new ClaudeResponseError(withholdErr)
+        }
+        if (input.section === 'workout' && input.profile && source !== 'coach') {
+          const dayErr = workoutViolatesAvailableDays(
+            revisedText,
+            input.profile.onboarding_data?.training?.availableDays
+          )
+          if (dayErr) {
+            if (attempt < maxAttempts - 1) {
+              dietRetryHint = `${dayErr} Rewrite the full week with Day 1 (Monday) through Day 7 (Sunday).`
+              continue
+            }
+            throw new ClaudeResponseError(dayErr)
+          }
         }
       }
 

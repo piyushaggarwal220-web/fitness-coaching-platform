@@ -198,6 +198,78 @@ function acneHairSexualRules(profile: MedicalConstraintProfile): string[] {
   return lines
 }
 
+const WEEKDAY_ALIASES: Record<string, string> = {
+  monday: 'monday',
+  mon: 'monday',
+  tuesday: 'tuesday',
+  tue: 'tuesday',
+  tues: 'tuesday',
+  wednesday: 'wednesday',
+  wed: 'wednesday',
+  thursday: 'thursday',
+  thu: 'thursday',
+  thur: 'thursday',
+  thurs: 'thursday',
+  friday: 'friday',
+  fri: 'friday',
+  saturday: 'saturday',
+  sat: 'saturday',
+  sunday: 'sunday',
+  sun: 'sunday',
+}
+
+function normalizeWeekday(raw: string): string | null {
+  const key = raw.trim().toLowerCase()
+  return WEEKDAY_ALIASES[key] ?? null
+}
+
+/** Training day headers that are not Rest. */
+export function listWorkoutTrainingWeekdays(workoutText: string | null | undefined): string[] {
+  const text = workoutText ?? ''
+  const days: string[] = []
+  for (const match of text.matchAll(/^Day\s+\d+\s*\(([^)]+)\)([^\n]*)/gim)) {
+    const weekday = normalizeWeekday(match[1] ?? '')
+    if (!weekday) continue
+    const title = `${match[1]}${match[2]}`.toLowerCase()
+    if (/\brest\b/.test(title)) continue
+    days.push(weekday)
+  }
+  return days
+}
+
+/**
+ * True when the workout trains on a weekday the client did not select,
+ * or skips a selected weekday / wrong day count.
+ */
+export function workoutViolatesAvailableDays(
+  workoutText: string | null | undefined,
+  availableDays: string[] | null | undefined
+): string | null {
+  const allowed = (availableDays ?? [])
+    .map((d) => normalizeWeekday(String(d)))
+    .filter((d): d is string => Boolean(d))
+  if (allowed.length === 0) return null
+
+  const training = listWorkoutTrainingWeekdays(workoutText)
+  if (training.length === 0) {
+    return `No training days found. Train only on: ${allowed.join(', ')}.`
+  }
+  for (const day of training) {
+    if (!allowed.includes(day)) {
+      return `Trained on ${day}, which is not allowed. Train only on: ${allowed.join(', ')}. Label other days Rest.`
+    }
+  }
+  for (const day of allowed) {
+    if (!training.includes(day)) {
+      return `Missing training day ${day}. Put a Main Workout on each of: ${allowed.join(', ')}.`
+    }
+  }
+  if (training.length !== allowed.length) {
+    return `Expected ${allowed.length} training days (${allowed.join(', ')}), found ${training.length}.`
+  }
+  return null
+}
+
 /**
  * Detect workouts that withheld training because of medical/safety over-caution.
  * Used to reject bad generations before they reach the client.

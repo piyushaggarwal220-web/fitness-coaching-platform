@@ -535,6 +535,51 @@ function buildOnboardingSection(data: OnboardingData | null | undefined): string
   return lines.join('\n')
 }
 
+/** Workout weekday / equipment / duration rules for section remakes. */
+export function buildWorkoutHardConstraintsSection(profile: OnboardingProfile): string {
+  const training = profile.onboarding_data?.training
+  const lines = ['## Workout Hard Constraints (MUST obey — never violate)']
+
+  if (training?.daysPerWeek) {
+    lines.push(
+      `- Training days per week: ${training.daysPerWeek} — program must match this exactly, not more.`
+    )
+  }
+  const availableDays = (training?.availableDays ?? []).filter(Boolean)
+  if (availableDays.length > 0) {
+    lines.push(
+      `- Training weekdays (HARD): ${availableDays.join(', ')}. Put Main Workout sessions on these days only. Every other weekday must be labeled Rest — never train on an unlisted day.`
+    )
+  }
+  if (training?.durationMinutes) {
+    lines.push(`- Session duration target: ~${training.durationMinutes} minutes.`)
+  }
+  if (training?.preferredTime) {
+    lines.push(
+      `- Preferred workout time: ${getOnboardingLabel('preferred_workout_time', training.preferredTime)}.`
+    )
+  }
+  if (training?.location) {
+    lines.push(`- Training location: ${training.location}.`)
+  }
+  const equipment = (training?.equipmentAvailable ?? []).filter(Boolean)
+  if (equipment.length > 0) {
+    lines.push(`- Equipment only: ${equipment.join(', ')}.`)
+  }
+  if (training?.favoriteExercises?.trim()) {
+    lines.push(`- Preferred focus: ${training.favoriteExercises.trim()}`)
+  }
+  if (training?.exercisesDisliked?.trim()) {
+    lines.push(`- Notes on disliked work: ${training.exercisesDisliked.trim()}`)
+  }
+  if (hasMeaningfulText(profile.injuries)) {
+    lines.push(`- Injury/limitation: ${profile.injuries!.trim()}`)
+  }
+  lines.push(...buildMedicalPlanConstraintLines(profile))
+  lines.push(WORKOUT_MUST_TRAIN_RULES)
+  return lines.join('\n')
+}
+
 export function buildDietHardConstraintsSection(profile: OnboardingProfile): string {
   const data = profile.onboarding_data
   const diet = data?.diet

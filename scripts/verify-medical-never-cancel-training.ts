@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import {
   buildMedicalPlanConstraintLines,
+  workoutViolatesAvailableDays,
   workoutWithholdsTraining,
 } from '../src/lib/ai/medical-plan-constraints'
 
@@ -19,14 +20,15 @@ Day 7 (Sunday): Rest`
 
 assert.equal(workoutWithholdsTraining(holdText), true)
 
-const goodText = `Day 1 (Monday): Upper
+const goodText = `Day 1 (Monday): Rest
+Day 2 (Tuesday): Upper
 Warm-up:
 Arm Circles: 1 sets x 20 reps
 Main Workout:
 Dumbbell Bench Press: 3 sets x 10 reps
 Post-Workout:
 Chest Stretch: 1 sets x 30 sec
-Day 2 (Tuesday): Rest`
+Day 3 (Wednesday): Rest`
 
 assert.equal(workoutWithholdsTraining(goodText), false)
 
@@ -46,5 +48,21 @@ assert.match(lines, /High BP: STILL prescribe/i)
 assert.match(lines, /Arthritis \/ joint pain: STILL prescribe/i)
 assert.doesNotMatch(lines, /recommend medical clearance/i)
 assert.doesNotMatch(lines, /Flag when professional medical clearance/i)
+
+assert.equal(
+  workoutViolatesAvailableDays(goodText, ['tuesday']),
+  null
+)
+assert.match(
+  workoutViolatesAvailableDays(goodText, ['wednesday']) ?? '',
+  /monday|Missing training day wednesday/i
+)
+assert.match(
+  workoutViolatesAvailableDays(
+    `Day 1 (Monday): Rest\nDay 2 (Tuesday): Upper\nWarm-up:\nA: 1 sets x 10 reps\nMain Workout:\nB: 3 sets x 10 reps\nPost-Workout:\nC: 1 sets x 20 sec`,
+    ['tuesday', 'thursday']
+  ) ?? '',
+  /Missing training day thursday/i
+)
 
 console.log('verify-medical-never-cancel-training: ok')
