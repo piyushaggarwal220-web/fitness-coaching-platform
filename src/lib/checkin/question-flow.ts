@@ -65,7 +65,8 @@ export const CHECKIN_QUESTIONS: CheckinQuestion[] = [
   {
     id: 'cardio_time',
     section: 'Cardio',
-    title: 'How much time can you give to extra cardio next week?',
+    title: 'Can you keep 30 minutes of cardio most days next week?',
+    hint: 'If you train at the gym, this can be after lifting. If not, do it at home.',
   },
   {
     id: 'diet_plan_preference',
@@ -234,7 +235,7 @@ export function validateCheckinQuestion(
     case 'cardio_time':
       return parseCardioTier(form.cardio_time)
         ? null
-        : 'Choose how much time you can give to extra cardio.'
+        : 'Choose whether you can keep 30 minutes of cardio most days.'
     case 'diet_plan_preference':
       return form.diet_plan_preference === 'keep' || form.diet_plan_preference === 'change'
         ? null

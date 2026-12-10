@@ -312,14 +312,10 @@ export function generateFakeOnboardingForm(name?: string): OnboardingFormData {
     training_available_days: trainingWeekdaysByCount[trainingDays] ?? trainingWeekdaysByCount[4],
     workout_duration: String(pick([45, 50, 60, 75])),
     preferred_workout_time: pick(WORKOUT_TIME_OPTIONS).value,
-    cardio_time: pick(CARDIO_TIME_OPTIONS).value,
-    cardio_modes: pick([
-      ['incline_walk', 'cycling'],
-      ['running', 'skipping'],
-      ['incline_walk', 'running', 'cycling'],
-      ['none'],
-    ]),
-    incline_walk_after_gym: pick(['yes', 'sometimes', 'no']),
+    // Gym/both answer after-gym cardio; home clients leave blank and default to plenty on save.
+    cardio_time: trainingLocation === 'home' ? '' : pick(CARDIO_TIME_OPTIONS).value,
+    cardio_modes: [],
+    incline_walk_after_gym: '',
     has_smartwatch: pick(['yes', 'no']),
     equipment_available: equipment,
     gym_stations: ['squat_rack', 'cable_station', 'lat_pulldown', 'dumbbells', 'flat_bench'],

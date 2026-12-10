@@ -1,5 +1,5 @@
 /**
- * Checks for the extra-cardio time question (plenty | limited | none).
+ * Checks gym/home cardio placement and the WHO 30×5 / 150 min floor.
  * Run: npx tsx scripts/verify-cardio-tiers.ts
  */
 import assert from 'node:assert/strict'
@@ -8,7 +8,9 @@ import { join } from 'node:path'
 import {
   applyCardioTierToText,
   buildCardioPlanText,
+  CARDIO_SESSION_MINUTES,
   CARDIO_TIER_VALUES,
+  CARDIO_WEEKLY_MINUTES,
   cardioTierForPlan,
   cardioTierFromSource,
   DEFAULT_ELEVATED_CARDIO_TIER,
@@ -16,74 +18,101 @@ import {
   parseCardioTier,
 } from '../src/lib/ai/cardio-tiers'
 import { extractStepCount } from '../src/lib/ai/cardio-steps'
+import { buildMedicalPlanConstraintLines } from '../src/lib/ai/medical-plan-constraints'
 import { buildTrackerSnapshot } from '../src/lib/daily-tracker/parser'
 import { applyLifestyleGuidance } from '../src/lib/lifestyle-guidance'
-import { CARDIO_TIME_OPTIONS } from '../src/lib/onboarding'
+import { CARDIO_TIME_OPTIONS, formatMedicalConditionNotes } from '../src/lib/onboarding'
 import { cardioTextForAnswer } from '../src/lib/cardio-time-update'
 
 function pass(label: string) {
   console.log(`  ✓ ${label}`)
 }
 
-const plenty = { onboarding_data: { training: { cardioTime: 'plenty' }, lifestyle: { dailySteps: '3000_6000' } } }
-const limited = { onboarding_data: { training: { cardioTime: 'limited' }, lifestyle: { dailySteps: '3000_6000' } } }
-const none = { onboarding_data: { training: { cardioTime: 'none' }, lifestyle: { dailySteps: '3000_6000' } } }
-const unanswered = { onboarding_data: { training: { cardioTime: null }, lifestyle: { dailySteps: '3000_6000' } } }
+const floorRe = new RegExp(
+  `Elevated cardio: ${CARDIO_SESSION_MINUTES} min, 5 days a week \\(${CARDIO_WEEKLY_MINUTES} min a week\\)`
+)
+
+const gymPlenty = {
+  onboarding_data: {
+    training: { cardioTime: 'plenty', location: 'gym' },
+    lifestyle: { dailySteps: '3000_6000' },
+  },
+}
+const gymLimited = {
+  onboarding_data: {
+    training: { cardioTime: 'limited', location: 'gym' },
+    lifestyle: { dailySteps: '3000_6000' },
+  },
+}
+const gymNone = {
+  onboarding_data: {
+    training: { cardioTime: 'none', location: 'gym' },
+    lifestyle: { dailySteps: '3000_6000' },
+  },
+}
+const homeOnly = {
+  onboarding_data: {
+    training: { cardioTime: null, location: 'home' },
+    lifestyle: { dailySteps: '3000_6000' },
+  },
+}
+const unanswered = {
+  onboarding_data: { training: { cardioTime: null }, lifestyle: { dailySteps: '3000_6000' } },
+}
 
 assert.deepEqual([...CARDIO_TIER_VALUES], ['plenty', 'limited', 'none'])
 assert.deepEqual(
   CARDIO_TIME_OPTIONS.map((o) => o.value),
   [...CARDIO_TIER_VALUES]
 )
-pass('onboarding options match the tier values')
+assert.equal(DEFAULT_ELEVATED_CARDIO_TIER, 'plenty')
+pass('onboarding options match the tier values and default is plenty')
 
 assert.equal(parseCardioTier('plenty'), 'plenty')
 assert.equal(parseCardioTier(' none '), 'none')
 assert.equal(parseCardioTier('everyday'), null)
-assert.equal(parseCardioTier(null), null)
 assert.equal(cardioTierFromSource(unanswered), null)
-assert.equal(cardioTierFromSource(null), null)
-assert.equal(cardioTierForPlan(unanswered), DEFAULT_ELEVATED_CARDIO_TIER)
-assert.equal(cardioTierForPlan(null), DEFAULT_ELEVATED_CARDIO_TIER)
-pass('parses tier values and defaults unanswered clients to elevated cardio')
+assert.equal(cardioTierForPlan(unanswered), 'plenty')
+assert.equal(cardioTierForPlan(homeOnly), 'plenty')
+pass('parses tier values and defaults unanswered / home clients to plenty')
 
-// No answer: still get the default elevated tier, never steps-only.
 const unansweredText = applyCardioTierToText(unanswered, '9000 steps')
 assert.equal(extractStepCount(unansweredText), 9000)
 assert.ok(hasElevatedCardioLine(unansweredText))
-assert.match(unansweredText, /Elevated cardio: 15 min a day/)
-assert.ok(hasElevatedCardioLine(applyCardioTierToText(null, '9000 steps')))
-pass('clients without a tier answer still get elevated cardio')
+assert.match(unansweredText, floorRe)
+assert.doesNotMatch(unansweredText, /15 min a day|10 min, 2 days/)
+pass('unanswered clients get the WHO floor, never under-floor minutes')
 
-// Plenty: steps kept, 30 min elevated line.
-const plentyText = applyCardioTierToText(plenty, '9000 steps')
+const homeText = applyCardioTierToText(homeOnly, '9000 steps')
+assert.match(homeText, floorRe)
+assert.match(homeText, /at home/i)
+assert.doesNotMatch(homeText, /after lifting/i)
+pass('home clients get home cardio at the WHO floor')
+
+const plentyText = applyCardioTierToText(gymPlenty, '9000 steps')
 assert.equal(extractStepCount(plentyText), 9000)
-assert.ok(hasElevatedCardioLine(plentyText))
-assert.match(plentyText, /Elevated cardio: 30 min, 5 days a week/)
-pass('plenty keeps the step target and adds 150 min a week of elevated cardio')
+assert.match(plentyText, floorRe)
+assert.match(plentyText, /after lifting/i)
+pass('gym plenty keeps steps and schedules cardio after lifting')
 
-// Limited: steps kept, uses the habit default when the text has no steps.
-const limitedText = applyCardioTierToText(limited, 'Elevated cardio only')
+const limitedText = applyCardioTierToText(gymLimited, 'Elevated cardio only')
 assert.equal(extractStepCount(limitedText), 8000)
-assert.match(limitedText, /Elevated cardio: 15 min a day/)
-assert.match(limitedText, /static jogging/)
-pass('limited keeps steps, falls back to habit, and lists home and gym options')
+assert.match(limitedText, floorRe)
+assert.match(limitedText, /when you have time|at home/i)
+pass('gym sometimes still uses the WHO floor with home fill-in')
 
-// None: no step target at all, even if the model wrote one.
-const noneText = applyCardioTierToText(none, '9000 steps')
-assert.equal(extractStepCount(noneText), null)
-assert.ok(hasElevatedCardioLine(noneText))
-assert.match(noneText, /Elevated cardio: 10 min, 2 days a week/)
-assert.doesNotMatch(noneText, /steps/i)
-pass('none drops the step target and keeps only elevated cardio')
+const noneText = applyCardioTierToText(gymNone, '9000 steps')
+assert.equal(extractStepCount(noneText), 9000)
+assert.match(noneText, floorRe)
+assert.match(noneText, /separately from lifting|at home/i)
+assert.doesNotMatch(noneText, /15 min a day|10 min, 2 days/)
+pass('gym no-after still gets 30×5 home cardio and keeps steps')
 
-// Writing style: client-facing cardio text has no hyphen or dash characters.
 for (const tier of CARDIO_TIER_VALUES) {
   assert.doesNotMatch(buildCardioPlanText(tier, 8000), /[-–—]/)
 }
 pass('tier text uses no hyphens or dashes')
 
-// Tracker contract: elevated line becomes one timed cardio item; steps stay a steps item.
 function snapshotFor(cardioText: string) {
   return buildTrackerSnapshot(
     {
@@ -106,23 +135,21 @@ function snapshotFor(cardioText: string) {
 
 const plentySnapshot = snapshotFor(plentyText)
 const plentyCardio = plentySnapshot.items.filter((i) => i.type === 'cardio')
-const plentySteps = plentyCardio.find((i) => i.type === 'cardio' && i.unit === 'steps')
-const plentyElevated = plentyCardio.find((i) => i.type === 'cardio' && i.unit === 'min')
+const plentySteps = plentyCardio.find((i) => i.unit === 'steps')
+const plentyElevated = plentyCardio.find((i) => i.unit === 'min')
 assert.ok(plentySteps && String(plentySteps.target) === '9000')
 assert.ok(plentyElevated && String(plentyElevated.target) === '30')
-pass('tracker shows steps and a 30 min elevated cardio item for plenty')
+pass('tracker shows steps and a 30 min elevated cardio item')
 
 const noneSnapshot = snapshotFor(noneText)
-const noneCardio = noneSnapshot.items.filter((i) => i.type === 'cardio')
-assert.equal(noneCardio.some((i) => i.type === 'cardio' && i.unit === 'steps'), false)
-const noneElevated = noneCardio.find((i) => i.type === 'cardio' && i.unit === 'min')
-assert.ok(noneElevated && String(noneElevated.target) === '10')
-pass('tracker has no step item for none, and a 10 min elevated item')
+const noneElevated = noneSnapshot.items.find((i) => i.type === 'cardio' && i.unit === 'min')
+assert.ok(noneElevated && String(noneElevated.target) === '30')
+assert.ok(noneSnapshot.items.some((i) => i.type === 'cardio' && i.unit === 'steps'))
+pass('tracker keeps steps and a 30 min item for gym none')
 
-// Publish path: lifestyle guidance must not strip elevated cardio.
 const publishedPlenty = applyLifestyleGuidance(
   { cardio_plan: '9000 steps', coach_notes: '', nutrition_plan: '', workout_plan: '' },
-  plenty
+  gymPlenty
 )
 assert.ok(hasElevatedCardioLine(publishedPlenty.cardio_plan))
 assert.equal(extractStepCount(publishedPlenty.cardio_plan), 9000)
@@ -130,27 +157,23 @@ pass('publish keeps elevated cardio for plenty')
 
 const publishedNone = applyLifestyleGuidance(
   { cardio_plan: '9000 steps', coach_notes: '', nutrition_plan: '', workout_plan: '' },
-  none
+  gymNone
 )
 assert.ok(hasElevatedCardioLine(publishedNone.cardio_plan))
-assert.equal(extractStepCount(publishedNone.cardio_plan), null)
-assert.equal(publishedNone.addedSteps, false)
-pass('publish keeps the none tier without a step target')
+assert.equal(extractStepCount(publishedNone.cardio_plan), 9000)
+assert.match(publishedNone.cardio_plan, floorRe)
+pass('publish keeps WHO floor for gym none')
 
 const publishedUnanswered = applyLifestyleGuidance(
   { cardio_plan: '', coach_notes: '', nutrition_plan: '', workout_plan: '' },
   unanswered
 )
 assert.equal(extractStepCount(publishedUnanswered.cardio_plan), 8000)
-assert.ok(hasElevatedCardioLine(publishedUnanswered.cardio_plan))
-assert.match(publishedUnanswered.cardio_plan, /Elevated cardio: 15 min a day/)
-assert.equal(publishedUnanswered.addedSteps, true)
-assert.equal(publishedUnanswered.addedElevatedCardio, true)
-pass('clients without a tier still get elevated cardio on publish')
+assert.match(publishedUnanswered.cardio_plan, floorRe)
+pass('clients without a tier still get WHO-floor elevated cardio on publish')
 
-// Dashboard answer: the active plan's cardio is rewritten for the chosen tier.
 const answeredPlenty = cardioTextForAnswer(
-  { training: {}, lifestyle: { dailySteps: '3000_6000' } },
+  { training: { location: 'gym' }, lifestyle: { dailySteps: '3000_6000' } },
   '8000 steps\nSome old cardio note',
   'plenty'
 )
@@ -159,19 +182,21 @@ assert.ok(hasElevatedCardioLine(answeredPlenty))
 assert.doesNotMatch(answeredPlenty, /old cardio note/)
 pass('dashboard answer rewrites the active cardio for the chosen tier')
 
-// Applying the same answer twice does not change the text (no needless republish).
 assert.equal(
-  cardioTextForAnswer({ training: {}, lifestyle: { dailySteps: '3000_6000' } }, answeredPlenty, 'plenty'),
+  cardioTextForAnswer(
+    { training: { location: 'gym' }, lifestyle: { dailySteps: '3000_6000' } },
+    answeredPlenty,
+    'plenty'
+  ),
   answeredPlenty
 )
 pass('re-applying the same tier is a no-op')
 
-const answeredNone = cardioTextForAnswer({ training: {} }, '8000 steps', 'none')
-assert.equal(extractStepCount(answeredNone), null)
-assert.ok(hasElevatedCardioLine(answeredNone))
-pass('dashboard answer "none" removes the step target')
+const answeredNone = cardioTextForAnswer({ training: { location: 'gym' } }, '8000 steps', 'none')
+assert.equal(extractStepCount(answeredNone), 8000)
+assert.match(answeredNone, floorRe)
+pass('dashboard answer "none" keeps steps and WHO-floor home cardio')
 
-// Check-in submit must never block on full plan activation (browser "Failed to fetch").
 {
   const submitSrc = readFileSync(join(process.cwd(), 'src/app/api/checkin/submit/route.ts'), 'utf8')
   assert.match(submitSrc, /persistCardioTimePreference/)
@@ -179,6 +204,39 @@ pass('dashboard answer "none" removes the step target')
   assert.doesNotMatch(submitSrc, /await saveCardioTimeAnswer\(/)
   assert.doesNotMatch(submitSrc, /await activatePlan\(/)
   pass('weekly check-in saves cardio preference fast and republishes after the response')
+}
+
+{
+  const pcos = buildMedicalPlanConstraintLines({
+    onboarding_data: {
+      medical: {
+        conditions: formatMedicalConditionNotes(['pcos'], ''),
+        acne: 'currently',
+      },
+    },
+  }).join('\n')
+  assert.match(pcos, /PCOS/i)
+  assert.match(pcos, /Acne/i)
+
+  const celiac = buildMedicalPlanConstraintLines({
+    onboarding_data: { medical: { conditions: formatMedicalConditionNotes(['celiac_gluten'], '') } },
+  }).join('\n')
+  assert.match(celiac, /gluten/i)
+
+  const hr = buildMedicalPlanConstraintLines({
+    onboarding_data: {
+      medical: { conditions: formatMedicalConditionNotes(['elevated_heart_rate'], '') },
+    },
+  }).join('\n')
+  assert.match(hr, /heart rate|arrhythmia/i)
+
+  const pregnancy = buildMedicalPlanConstraintLines({
+    onboarding_data: {
+      medical: { conditions: formatMedicalConditionNotes(['pregnancy_breastfeeding'], '') },
+    },
+  }).join('\n')
+  assert.match(pregnancy, /Pregnancy|breastfeeding/i)
+  pass('medical constraint builder emits rules for PCOS, celiac, elevated HR, pregnancy')
 }
 
 console.log('\nAll cardio tier checks passed.')

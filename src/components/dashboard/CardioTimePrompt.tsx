@@ -53,10 +53,10 @@ export function CardioTimePrompt({ onAnswered }: Props) {
         One quick question
       </div>
       <div style={{ fontSize: 17, fontWeight: 700, marginTop: 6 }}>
-        How much time can you give to extra cardio?
+        Do you have 30 minutes for cardio after the gym?
       </div>
       <div style={{ fontSize: 13, color: colors.textMuted, marginTop: 4 }}>
-        Extra cardio is on top of your strength training and daily steps. Pick what you can keep up every week.
+        This is after lifting. If you cannot stay, we still plan 30 minutes of cardio at home most days.
       </div>
 
       <div style={{ display: 'grid', gap: 8, marginTop: spacing[3] }}>

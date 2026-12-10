@@ -56,14 +56,11 @@ import {
   mergeSavedPhotoUrls,
   MOVEMENT_COMFORT_OPTIONS,
   MOVEMENT_REP_OPTIONS,
-  CARDIO_MODE_OPTIONS,
-  INCLINE_WALK_AFTER_GYM_OPTIONS,
   SMARTWATCH_OPTIONS,
   NIGHT_SHIFT_OPTIONS,
   formatMedicalConditionNotes,
   parseMedicalConditionNotes,
   toggleMedicalConditionSelection,
-  toggleCardioModeSelection,
   movementNeedsRepCount,
   OCCUPATION_OPTIONS,
   YES_NO_OPTIONS,
@@ -154,8 +151,6 @@ const NEW_CLIENT_ONLY_QUESTIONS = new Set([
   'pushup_reps',
   'can_pullup',
   'pullup_reps',
-  'cardio_modes',
-  'incline_walk_after_gym',
   'has_smartwatch',
   'recent_program',
   'diet_variety',
@@ -1463,37 +1458,9 @@ function renderQuestionFields(
       return (
         <div style={s.stepContent}>
           <p style={s.stepHint}>
-            Elevated heart-rate cardio is brisk work that keeps you breathing hard, on top of your strength training and daily steps.
+            Cardio after the gym means about 30 minutes of brisk work after lifting. If you cannot stay, we still plan cardio at home.
           </p>
           <ChipGroup options={CARDIO_TIME_OPTIONS} value={form.cardio_time} onChange={(v) => update({ cardio_time: v })} />
-        </div>
-      )
-
-    case 'cardio_modes':
-      return (
-        <div style={s.stepContent}>
-          <MultiChipGroup
-            options={CARDIO_MODE_OPTIONS}
-            values={form.cardio_modes}
-            onChange={(values) => {
-              const added = values.find((value) => !form.cardio_modes.includes(value))
-              const removed = form.cardio_modes.find((value) => !values.includes(value))
-              const toggled = added ?? removed
-              if (!toggled) return
-              update({ cardio_modes: toggleCardioModeSelection(form.cardio_modes, toggled) })
-            }}
-          />
-        </div>
-      )
-
-    case 'incline_walk_after_gym':
-      return (
-        <div style={s.stepContent}>
-          <ChipGroup
-            options={INCLINE_WALK_AFTER_GYM_OPTIONS}
-            value={form.incline_walk_after_gym}
-            onChange={(incline_walk_after_gym) => update({ incline_walk_after_gym })}
-          />
         </div>
       )
 
@@ -1773,9 +1740,16 @@ function renderQuestionFields(
 
     case 'medical': {
       const parsed = parseMedicalConditionNotes(form.medical_notes)
-      const showOther = parsed.selected.includes('other') || parsed.other.length > 0
+      const showOther =
+        parsed.selected.includes('other') ||
+        parsed.selected.includes('not_sure') ||
+        parsed.other.length > 0
       return (
         <div style={s.stepContent}>
+          <p style={s.stepHint}>
+            If you are not sure about something like vitamin B12, thyroid, or anemia, tick Not sure / I
+            don&apos;t know. You can also tick a condition you only suspect, and describe it below.
+          </p>
           <MultiChipGroup
             options={MEDICAL_CONDITION_OPTIONS}
             values={parsed.selected}
@@ -1785,30 +1759,27 @@ function renderQuestionFields(
               const toggled = added ?? removed
               if (!toggled) return
               const next = toggleMedicalConditionSelection(parsed.selected, toggled)
+              const keepDetail = next.includes('other') || next.includes('not_sure')
               update({
-                medical_notes: formatMedicalConditionNotes(
-                  next,
-                  next.includes('other') ? parsed.other : ''
-                ),
+                medical_notes: formatMedicalConditionNotes(next, keepDetail ? parsed.other : ''),
               })
             }}
           />
           {showOther && (
             <textarea
               value={parsed.other}
-              onChange={(e) =>
+              onChange={(e) => {
+                const detail = e.target.value
+                const base = parsed.selected.filter((value) => value !== 'none')
+                const withOther =
+                  detail.trim() && !base.includes('other') ? [...base, 'other'] : base
                 update({
-                  medical_notes: formatMedicalConditionNotes(
-                    parsed.selected.includes('other')
-                      ? parsed.selected
-                      : [...parsed.selected.filter((value) => value !== 'none'), 'other'],
-                    e.target.value
-                  ),
+                  medical_notes: formatMedicalConditionNotes(withOther, detail),
                 })
-              }
-              placeholder="Describe any other condition…"
+              }}
+              placeholder="Optional: what are you unsure about? e.g. vitamin B12, thyroid…"
               style={{ ...s.textarea, marginTop: 12 }}
-              aria-label="Other medical conditions"
+              aria-label="Other medical conditions or unsure details"
             />
           )}
         </div>

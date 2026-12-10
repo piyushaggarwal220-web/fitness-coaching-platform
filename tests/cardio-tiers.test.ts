@@ -3,18 +3,28 @@ import assert from 'node:assert/strict'
 import {
   applyCardioTierToText,
   buildCardioPlanText,
+  CARDIO_WEEKLY_MINUTES,
   hasLowerLimbJointLimit,
   type CardioTier,
 } from '@/lib/ai/cardio-tiers'
 import { applyLifestyleGuidance } from '@/lib/lifestyle-guidance'
 
 const HIGH_IMPACT = /jog|jump|high knees|skipping|step ups|sprint|run\b|stair/i
+const FLOOR = new RegExp(`Elevated cardio: 30 min, 5 days a week \\(${CARDIO_WEEKLY_MINUTES} min a week\\)`)
 
-function tierSource(tier: CardioTier, injuries: string | null, medicalNotes: string | null = null) {
+function tierSource(
+  tier: CardioTier,
+  injuries: string | null,
+  medicalNotes: string | null = null,
+  location: 'gym' | 'home' | 'both' = 'gym'
+) {
   return {
     injuries,
     medical_notes: medicalNotes,
-    onboarding_data: { training: { cardioTime: tier }, lifestyle: { dailySteps: '3000_6000' } },
+    onboarding_data: {
+      training: { cardioTime: tier, location },
+      lifestyle: { dailySteps: '3000_6000' },
+    },
   }
 }
 
@@ -40,10 +50,11 @@ describe('joint limit detection', () => {
 
 describe('tier cardio text for joint limits', () => {
   for (const tier of ['plenty', 'limited', 'none'] as const) {
-    it(`${tier}: keeps the normal options when there is no joint limit`, () => {
+    it(`${tier}: keeps the WHO floor when there is no joint limit`, () => {
       const text = applyCardioTierToText(tierSource(tier, 'None'), '9000 steps')
-      assert.match(text, /^Elevated cardio:/m)
+      assert.match(text, FLOOR)
       assert.doesNotMatch(text, /[-–—]/)
+      assert.doesNotMatch(text, /15 min a day|10 min, 2 days/)
     })
 
     it(`${tier}: removes high-impact options when a knee limit is reported`, () => {
@@ -60,7 +71,11 @@ describe('tier cardio text for joint limits', () => {
       {
         ...tierSource('plenty', 'Sciatica, much better but not gone'),
         onboarding_data: {
-          training: { cardioTime: 'plenty', exercisesDisliked: 'Deadlifts or anything where I have to lean forward' },
+          training: {
+            cardioTime: 'plenty',
+            location: 'gym',
+            exercisesDisliked: 'Deadlifts or anything where I have to lean forward',
+          },
         },
       },
       '8000 steps'
@@ -69,15 +84,22 @@ describe('tier cardio text for joint limits', () => {
     assert.match(text, /8000 steps/)
   })
 
-  it('builds the low impact line only when asked', () => {
-    assert.match(buildCardioPlanText('plenty', 8000), /outdoor jog or run/)
-    assert.doesNotMatch(buildCardioPlanText('plenty', 8000, true), HIGH_IMPACT)
+  it('home clients get a home menu; gym plenty mentions after lifting', () => {
+    const home = applyCardioTierToText(tierSource('plenty', 'None', null, 'home'), '8000 steps')
+    assert.match(home, /at home/i)
+    assert.doesNotMatch(home, /after lifting/i)
+
+    const gym = applyCardioTierToText(tierSource('plenty', 'None', null, 'gym'), '8000 steps')
+    assert.match(gym, /after lifting/i)
+
+    assert.match(buildCardioPlanText('plenty', 8000, false, tierSource('none', null, null, 'home')), FLOOR)
+    assert.doesNotMatch(buildCardioPlanText('plenty', 8000, true, tierSource('plenty', null, null, 'home')), HIGH_IMPACT)
   })
 })
 
 describe('publish keeps coach edits to the elevated cardio line', () => {
   it('keeps existing cardio text for a tier client with the steps line in place', () => {
-    const coachText = '8000 steps\nElevated cardio: 20 min a day. Coach chose brisk walks.'
+    const coachText = '8000 steps\nElevated cardio: 30 min, 5 days a week (150 min a week). Coach chose brisk walks.'
     const next = applyLifestyleGuidance({ cardio_plan: coachText }, tierSource('limited', null))
     assert.equal(next.cardio_plan, coachText)
     assert.equal(next.addedSteps, false)
@@ -85,26 +107,24 @@ describe('publish keeps coach edits to the elevated cardio line', () => {
 
   it('rebuilds the tier text when the elevated line is missing', () => {
     const next = applyLifestyleGuidance({ cardio_plan: '9000 steps' }, tierSource('plenty', null))
-    assert.match(next.cardio_plan, /Elevated cardio: 30 min, 5 days a week/)
+    assert.match(next.cardio_plan, FLOOR)
     assert.match(next.cardio_plan, /9000 steps/)
   })
 
   it('uses low impact options on publish for a knee limit', () => {
     const next = applyLifestyleGuidance({ cardio_plan: '' }, tierSource('plenty', 'Knee pain on stairs'))
-    assert.match(next.cardio_plan, /Elevated cardio: 30 min, 5 days a week/)
+    assert.match(next.cardio_plan, FLOOR)
     assert.doesNotMatch(next.cardio_plan, HIGH_IMPACT)
   })
 
-  it('drops the step target for the none tier when rebuilding', () => {
-    const next = applyLifestyleGuidance(
-      { cardio_plan: '9000 steps\nElevated cardio: 10 min, 2 days a week. Old text.' },
-      tierSource('none', null)
-    )
-    assert.doesNotMatch(next.cardio_plan, /steps/i)
-    assert.match(next.cardio_plan, /Elevated cardio: 10 min, 2 days a week/)
+  it('rebuilds WHO floor for the none tier when the elevated line is missing', () => {
+    const next = applyLifestyleGuidance({ cardio_plan: '9000 steps' }, tierSource('none', null))
+    assert.match(next.cardio_plan, /9000 steps/)
+    assert.match(next.cardio_plan, FLOOR)
+    assert.doesNotMatch(next.cardio_plan, /10 min, 2 days|15 min a day/)
   })
 
-  it('gives unanswered clients elevated cardio at the default limited tier', () => {
+  it('gives unanswered clients elevated cardio at the default plenty tier', () => {
     const next = applyLifestyleGuidance(
       { cardio_plan: '9000 steps' },
       {
@@ -113,7 +133,7 @@ describe('publish keeps coach edits to the elevated cardio line', () => {
       }
     )
     assert.match(next.cardio_plan, /9000 steps/)
-    assert.match(next.cardio_plan, /Elevated cardio: 15 min a day/)
+    assert.match(next.cardio_plan, FLOOR)
     assert.equal(next.addedElevatedCardio, true)
   })
 

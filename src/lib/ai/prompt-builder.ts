@@ -1,5 +1,6 @@
 import { dietPreferenceBannedListForPrompt } from '@/lib/ai/diet-preference-guard'
 import { formatCalorieTargetPrompt } from '@/lib/ai/calorie-targets'
+import { buildMedicalPlanConstraintLines } from '@/lib/ai/medical-plan-constraints'
 import type { ComplexityScoreResult } from '@/lib/ai/complexity-score'
 import { buildMesocyclePromptBlock } from '@/lib/ai/mesocycle'
 import {
@@ -480,7 +481,7 @@ function buildOnboardingSection(data: OnboardingData | null | undefined): string
       `Medical intake: conditions ${data.medical.conditions ?? '—'}, pain ${data.medical.painDuringExercise ?? '—'}, medications ${data.medical.medications ?? '—'}, acne ${data.medical.acne ?? '—'}, hair loss ${data.medical.hairLoss ?? '—'}, sexual health ${data.medical.sexualHealth ?? '—'}`
     )
     lines.push(
-      'Note: Medical intake is informational only. Never diagnose conditions. Consider acne, hair loss, and sexual health when suggesting diet, supplements, recovery, or hormone-related recommendations.'
+      'Note: Medical intake changes diet, cardio intensity, and recovery choices. Never diagnose. Never change prescribed medications. Use conditions (including acne, hair loss, sexual health) when they affect food choices or training safety.'
     )
   }
   if (data.diet) {
@@ -752,7 +753,11 @@ function buildHardConstraintsSection(profile: OnboardingProfile): string {
   }
   if (training?.cardioTime) {
     lines.push(
-      `- Extra elevated cardio time: ${getOnboardingLabel('cardio_time', training.cardioTime)} — respect this budget.`
+      `- Cardio after gym answer: ${getOnboardingLabel('cardio_time', training.cardioTime)}. Published cardio is injected later at a 30 min × 5 days (150 min/week) floor — do not invent a shorter elevated-cardio block.`
+    )
+  } else if (training?.location === 'home') {
+    lines.push(
+      '- Home training: elevated cardio is planned at home (brisk walk / jog / cycle / bodyweight circuits) at a 30 min × 5 days floor. Do not invent after-gym cardio.'
     )
   }
   const cardioModes = (training?.cardioModes ?? [])
@@ -760,18 +765,13 @@ function buildHardConstraintsSection(profile: OnboardingProfile): string {
     .filter(Boolean)
   if (cardioModes.length > 0) {
     lines.push(
-      `- Elevated cardio options they can do (HARD — only prescribe from this list unless empty/None): ${cardioModes.join(', ')}`
-    )
-  }
-  if (training?.inclineWalkAfterGym) {
-    lines.push(
-      `- Incline walk after gym: ${getOnboardingLabel('incline_walk_after_gym', training.inclineWalkAfterGym)}. If yes/sometimes, schedule post-lift incline walk when it fits the cardio budget.`
+      `- Cardio options on file (HARD — only prescribe from this list unless empty/None): ${cardioModes.join(', ')}`
     )
   }
   if (training?.hasSmartwatch) {
     lines.push(
       training.hasSmartwatch === 'yes'
-        ? '- Smartwatch / HR monitor: YES. Give a clear target heart-rate zone for elevated cardio (talk-test + about 120–150 bpm for most adults). Tell them to use the watch.'
+        ? '- Smartwatch / HR monitor: YES. Give a clear target heart-rate zone for cardio (talk-test + about 120–150 bpm for most adults). Tell them to use the watch.'
         : '- Smartwatch / HR monitor: NO. Do NOT invent a numeric bpm target. Give talk-test / breathing guidance only.'
     )
   }
@@ -790,6 +790,7 @@ function buildHardConstraintsSection(profile: OnboardingProfile): string {
   if (hasMeaningfulText(profile.medical_notes)) {
     lines.push(`- Medical notes: ${profile.medical_notes!.trim()}`)
   }
+  lines.push(...buildMedicalPlanConstraintLines(profile))
 
   lines.push(DAY_HEADER_PROMPT_RULES)
   if (shouldApplyHighFluxRules(profile)) {
@@ -823,9 +824,7 @@ function buildTrainingPreferencesSection(profile: OnboardingProfile): string {
     `- Available training days: ${(training?.availableDays ?? []).filter(Boolean).length > 0 ? (training?.availableDays ?? []).filter(Boolean).join(', ') : 'Not provided'}`,
     `- Session duration: ${training?.durationMinutes ? `${training.durationMinutes} min` : 'Not provided'}`,
     `- Preferred workout time: ${training?.preferredTime ? getOnboardingLabel('preferred_workout_time', training.preferredTime) : 'Not provided'}`,
-    `- Extra cardio time: ${training?.cardioTime ? getOnboardingLabel('cardio_time', training.cardioTime) : 'Not provided'}`,
-    `- Elevated cardio options: ${(training?.cardioModes ?? []).length > 0 ? (training?.cardioModes ?? []).map((mode) => getOnboardingLabel('cardio_modes', mode) || mode).join(', ') : 'Not provided'}`,
-    `- Incline walk after gym: ${training?.inclineWalkAfterGym ? getOnboardingLabel('incline_walk_after_gym', training.inclineWalkAfterGym) : 'Not provided'}`,
+    `- Cardio after gym: ${training?.cardioTime ? getOnboardingLabel('cardio_time', training.cardioTime) : location === 'home' ? 'Home cardio (auto 30 min × 5 days)' : 'Not provided'}`,
     `- Smartwatch / HR monitor: ${training?.hasSmartwatch ? getOnboardingLabel('has_smartwatch', training.hasSmartwatch) : 'Not provided'}`,
     `- Available equipment: ${equipment.length > 0 ? equipment.join(', ') : location === 'home' ? 'None / bodyweight only' : 'Gym stations listed above'}`,
     `- Squats: ${

@@ -106,24 +106,9 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
     id: 'cardio_time',
     step: 8,
     section: 'Training',
-    title: 'Do you have time for elevated heart-rate cardio?',
-    hint: 'This is separate from your lifting session. Pick what you can keep up every week.',
-  },
-  {
-    id: 'cardio_modes',
-    step: 8,
-    section: 'Training',
-    title: 'Which elevated cardio options can you do?',
-    hint: 'Tick all that apply — incline walk, running, skipping, cycling, and more.',
-  },
-  {
-    id: 'incline_walk_after_gym',
-    step: 8,
-    section: 'Training',
-    title: 'Can you do an incline walk after the gym?',
-    hint: 'After lifting, on a treadmill or steep walk.',
-    when: (form) =>
-      form.cardio_time !== 'none' && trainsAtGym(form.training_location),
+    title: 'Do you have 30 minutes for cardio after the gym?',
+    hint: 'This is after your lifting session. If you cannot stay, we still plan cardio at home.',
+    when: (form) => trainsAtGym(form.training_location),
   },
   {
     id: 'has_smartwatch',
@@ -213,7 +198,7 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
     step: 11,
     section: 'Medical',
     title: 'Any medical conditions?',
-    hint: 'Tick all that apply. Choose None if you have none. Use Other for anything missing.',
+    hint: 'Tick what you know. Choose None if you have none. Choose Not sure / I don\'t know if you are unsure (for example vitamin B12). Use Other to describe.',
   },
   { id: 'acne', step: 11, section: 'Medical', title: 'Have you dealt with acne?' },
   { id: 'hair_loss', step: 11, section: 'Medical', title: 'Have you dealt with hair loss?' },
@@ -513,17 +498,13 @@ export function validateIntakeQuestion(
     case 'train_time':
       return form.preferred_workout_time ? null : 'Please select preferred workout time.'
     case 'cardio_time':
+      if (!trainsAtGym(form.training_location)) return null
       return parseCardioTier(form.cardio_time)
         ? null
-        : 'Please choose how much time you can give to elevated heart-rate cardio.'
+        : 'Please say whether you have 30 minutes for cardio after the gym.'
     case 'cardio_modes':
-      return (form.cardio_modes ?? []).length > 0
-        ? null
-        : 'Select which elevated cardio options you can do, or None of these yet.'
     case 'incline_walk_after_gym':
-      return form.incline_walk_after_gym
-        ? null
-        : 'Please say whether you can do an incline walk after the gym.'
+      return null
     case 'has_smartwatch':
       return form.has_smartwatch
         ? null
@@ -540,7 +521,9 @@ export function validateIntakeQuestion(
       return null
     case 'medical': {
       const notes = form.medical_notes.trim()
-      if (!notes) return 'Tick any conditions that apply, or choose None.'
+      if (!notes) {
+        return 'Tick any conditions that apply, choose None, or choose Not sure / I don\'t know.'
+      }
       if (/^other$/i.test(notes) || /^other:\s*$/i.test(notes)) {
         return 'Describe the other condition, or untick Other.'
       }

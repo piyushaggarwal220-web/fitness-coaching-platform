@@ -233,12 +233,14 @@ export const ACNE_OPTIONS = [
   { value: 'never', label: 'Never had acne' },
   { value: 'previously', label: 'Had acne previously' },
   { value: 'currently', label: 'Currently have acne' },
+  { value: 'not_sure', label: "I don't know / not sure" },
 ] as const
 
 export const HAIR_LOSS_OPTIONS = [
   { value: 'never', label: 'Never experienced hair loss' },
   { value: 'previously', label: 'Had hair loss previously' },
   { value: 'currently', label: 'Currently experiencing hair loss' },
+  { value: 'not_sure', label: "I don't know / not sure" },
 ] as const
 
 export const SEXUAL_HEALTH_OPTIONS = [
@@ -423,11 +425,15 @@ export const WORKOUT_TIME_OPTIONS = [
   { value: 'flexible', label: 'Flexible' },
 ] as const
 
-/** Extra elevated-heart-rate cardio time. Values match `CardioTier` in `cardio-tiers.ts`. */
+/**
+ * Gym / both only: 30 minutes of cardio after the gym.
+ * Values still match `CardioTier` in `cardio-tiers.ts` (plenty | limited | none).
+ * Home-only clients skip this question and default to plenty.
+ */
 export const CARDIO_TIME_OPTIONS = [
-  { value: 'plenty', label: 'Yes, I have time (30 min, 5 days a week)' },
-  { value: 'limited', label: 'Not much (15 min a day, I pick from a menu)' },
-  { value: 'none', label: 'No time at all (10 min, 2 days a week)' },
+  { value: 'plenty', label: 'Yes — 30 minutes after the gym' },
+  { value: 'limited', label: 'Sometimes — when I have time' },
+  { value: 'none', label: 'No — I cannot stay after the gym' },
 ] as const
 
 export const EQUIPMENT_OPTIONS = [
@@ -684,33 +690,52 @@ export const PAIN_OPTIONS = [
 /** Tickable medical conditions for intake. Stored as labels in medical_notes. */
 export const MEDICAL_CONDITION_OPTIONS = [
   { value: 'none', label: 'None' },
+  { value: 'not_sure', label: "Not sure / I don't know" },
   { value: 'high_bp', label: 'High blood pressure (BP)' },
   { value: 'low_bp', label: 'Low blood pressure' },
-  { value: 'sciatica', label: 'Sciatica' },
+  { value: 'elevated_heart_rate', label: 'Elevated heart rate / arrhythmia' },
+  { value: 'heart', label: 'Heart condition' },
+  { value: 'asthma', label: 'Asthma / breathing issues' },
   { value: 'diabetes_type2', label: 'Diabetes (Type 2)' },
   { value: 'diabetes_type1', label: 'Diabetes (Type 1)' },
+  { value: 'prediabetes', label: 'Prediabetes / insulin resistance' },
   { value: 'thyroid', label: 'Thyroid (hypo / hyper)' },
   { value: 'pcos', label: 'PCOS / PCOD' },
   { value: 'irregular_periods', label: 'Irregular periods' },
-  { value: 'heart', label: 'Heart condition' },
-  { value: 'asthma', label: 'Asthma / breathing issues' },
+  { value: 'endometriosis', label: 'Endometriosis' },
+  { value: 'menopause', label: 'Menopause / perimenopause' },
+  { value: 'pregnancy_breastfeeding', label: 'Pregnancy / breastfeeding' },
   { value: 'cholesterol', label: 'High cholesterol' },
+  { value: 'fatty_liver', label: 'Fatty liver (NAFLD)' },
   { value: 'gout', label: 'Gout / high uric acid' },
   { value: 'kidney', label: 'Kidney issues' },
   { value: 'liver', label: 'Liver issues' },
   { value: 'acid_reflux', label: 'Acid reflux / GERD' },
   { value: 'ibs', label: 'IBS / gut issues' },
+  { value: 'crohns_colitis', label: "Crohn's / ulcerative colitis" },
+  { value: 'celiac_gluten', label: 'Celiac / gluten intolerance' },
+  { value: 'lactose_intolerance', label: 'Lactose intolerance' },
+  { value: 'gallstones', label: 'Gallstones / gallbladder issues' },
+  { value: 'constipation', label: 'Chronic constipation' },
   { value: 'anemia', label: 'Anemia / low iron' },
+  { value: 'b12_deficiency', label: 'Vitamin B12 deficiency' },
   { value: 'vitamin_d', label: 'Vitamin D deficiency' },
+  { value: 'osteoporosis', label: 'Osteoporosis / low bone density' },
   { value: 'arthritis', label: 'Arthritis / joint pain' },
+  { value: 'sciatica', label: 'Sciatica' },
   { value: 'back_pain', label: 'Chronic back pain' },
   { value: 'knee_pain', label: 'Chronic knee pain' },
   { value: 'herniated_disc', label: 'Herniated / slipped disc' },
   { value: 'scoliosis', label: 'Scoliosis' },
+  { value: 'eczema_psoriasis', label: 'Eczema / psoriasis' },
+  { value: 'acne_skin', label: 'Acne (skin)' },
+  { value: 'hair_fall', label: 'Hair fall / hair thinning' },
   { value: 'migraine', label: 'Migraine / chronic headaches' },
+  { value: 'sleep_apnea', label: 'Sleep apnea' },
+  { value: 'insomnia', label: 'Insomnia / sleep disorder' },
   { value: 'anxiety', label: 'Anxiety' },
   { value: 'depression', label: 'Depression' },
-  { value: 'insomnia', label: 'Insomnia / sleep disorder' },
+  { value: 'eating_disorder_history', label: 'Eating disorder history' },
   { value: 'autoimmune', label: 'Autoimmune condition' },
   { value: 'other', label: 'Other (describe below)' },
 ] as const
@@ -731,6 +756,9 @@ export function parseMedicalConditionNotes(notes: string): {
   const raw = notes.trim()
   if (!raw) return { selected: [], other: '' }
   if (/^none$/i.test(raw)) return { selected: ['none'], other: '' }
+  if (/^not sure(?:\s*\/\s*i don't know)?$/i.test(raw)) {
+    return { selected: ['not_sure'], other: '' }
+  }
 
   const parts = raw
     .split(/\s*;\s*|\s*\|\s*/)
@@ -787,6 +815,7 @@ export function toggleMedicalConditionSelection(
   if (nextValue === 'none') {
     return current.includes('none') ? [] : ['none']
   }
+  // "Not sure" can stand alone, or sit with suspected conditions. It never pairs with None.
   const withoutNone = current.filter((value) => value !== 'none')
   if (withoutNone.includes(nextValue)) {
     return withoutNone.filter((value) => value !== nextValue)
@@ -1374,7 +1403,10 @@ export function buildOnboardingData(
           : null,
       durationMinutes: form.workout_duration || null,
       preferredTime: form.preferred_workout_time || null,
-      cardioTime: form.cardio_time || null,
+      // Home-only clients are not asked; default to plenty so plans + dashboard stay unblocked.
+      cardioTime:
+        form.cardio_time ||
+        (form.training_location === 'home' ? 'plenty' : null),
       cardioModes: form.cardio_modes.length > 0 ? form.cardio_modes : null,
       inclineWalkAfterGym: form.incline_walk_after_gym || null,
       hasSmartwatch: form.has_smartwatch || null,
@@ -1765,16 +1797,8 @@ export function validateOnboardingStep(
       }
       if (!data.workout_duration) return 'Please select workout duration.'
       if (!data.preferred_workout_time) return 'Please select preferred workout time.'
-      if (!parseCardioTier(data.cardio_time)) {
-        return 'Please choose how much time you can give to elevated heart-rate cardio.'
-      }
-      if ((data.cardio_modes ?? []).length === 0) {
-        return 'Select which elevated cardio options you can do, or None of these yet.'
-      }
-      if (parseCardioTier(data.cardio_time) !== 'none' && trainsAtGym(data.training_location)) {
-        if (!data.incline_walk_after_gym) {
-          return 'Please say whether you can do an incline walk after the gym.'
-        }
+      if (trainsAtGym(data.training_location) && !parseCardioTier(data.cardio_time)) {
+        return 'Please say whether you have 30 minutes for cardio after the gym.'
       }
       if (!data.has_smartwatch) {
         return 'Please say whether you have a smartwatch or heart-rate monitor.'
@@ -2053,17 +2077,11 @@ export function buildReviewSections(
         { label: 'Training days', value: formatWeekdays(form.training_available_days) },
         { label: 'Duration', value: getOnboardingLabel('workout_duration', form.workout_duration) },
         { label: 'Preferred time', value: getOnboardingLabel('preferred_workout_time', form.preferred_workout_time) },
-        { label: 'Extra cardio time', value: getOnboardingLabel('cardio_time', form.cardio_time) },
         {
-          label: 'Cardio options',
-          value:
-            (form.cardio_modes ?? [])
-              .map((mode) => getOnboardingLabel('cardio_modes', mode) || mode)
-              .join(', ') || 'Not set',
-        },
-        {
-          label: 'Incline walk after gym',
-          value: getOnboardingLabel('incline_walk_after_gym', form.incline_walk_after_gym) || 'Not set',
+          label: trainsAtGym(form.training_location) ? 'Cardio after gym' : 'Cardio plan',
+          value: trainsAtGym(form.training_location)
+            ? getOnboardingLabel('cardio_time', form.cardio_time) || 'Not set'
+            : 'Home cardio (30 min, 5 days a week)',
         },
         {
           label: 'Smartwatch / HR monitor',
@@ -2246,7 +2264,8 @@ export const REVIEW_LABEL_STEP: Record<string, number> = {
   'How much work': 8,
   Duration: 8,
   'Preferred time': 8,
-  'Extra cardio time': 8,
+  'Cardio after gym': 8,
+  'Cardio plan': 8,
   Equipment: 9,
   'Gym stations': 9,
   'Heaviest dumbbells': 9,
