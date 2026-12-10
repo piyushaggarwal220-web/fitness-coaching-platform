@@ -1,6 +1,9 @@
 /**
- * Diet / workout hard constraints derived from intake medical chips.
- * Informational coaching only — never diagnose or prescribe medication changes.
+ * Diet / coaching cues from intake medical chips.
+ *
+ * HARD product rule: medical conditions NEVER cancel training days.
+ * Always deliver the client's requested workout frequency. Conditions only
+ * change cues (breathing, joint-friendly swaps, diet tweaks) — never rest-only weeks.
  */
 
 import { parseMedicalConditionNotes } from '@/lib/onboarding'
@@ -19,145 +22,145 @@ export type MedicalConstraintProfile = {
   } | null
 } | null | undefined
 
-/** Chip value → plan-writing rules the model must respect. */
+/** Chip value → coaching cues. Never instructions to cancel training. */
 const CONDITION_RULES: Record<string, string[]> = {
   high_bp: [
-    'High BP: prefer lower-sodium food swaps; avoid telling them to stop prescribed meds; keep lifting with controlled breathing (no extreme breath-holding / max Valsalva cues).',
+    'High BP: STILL prescribe the full training week. Cue continuous normal breathing on every set (no breath-holding / straining). Prefer lower-sodium food swaps. Do not stop prescribed meds.',
   ],
   low_bp: [
-    'Low BP: caution with sudden stand-ups and very hot environments; include hydration cues; progress cardio gradually.',
+    'Low BP: STILL prescribe training. Caution with sudden stand-ups; progress cardio gradually; keep hydration cues.',
   ],
   elevated_heart_rate: [
-    'Elevated heart rate / arrhythmia history: keep cardio moderate (talk-test); avoid all-out sprints and max-HR challenges; flag that medical clearance is ideal before hard intervals.',
+    'Elevated heart rate / arrhythmia history: STILL prescribe training. Prefer talk-test cardio over all-out sprints; keep lifting controlled.',
   ],
   heart: [
-    'Heart condition: conservative intensity; no competitive HIIT language; remind them to follow their clinician’s limits; prefer steady cardio.',
+    'Heart condition: STILL prescribe training at sustainable intensity. Prefer steady cardio language; no competitive max-effort HIIT framing.',
   ],
   asthma: [
-    'Asthma / breathing issues: longer warm-ups; allow inhaler use as prescribed; avoid implying they should train through wheezing.',
+    'Asthma / breathing issues: STILL prescribe training. Longer warm-ups; allow inhaler use as prescribed; do not tell them to train through wheezing.',
   ],
   diabetes_type1: [
-    'Type 1 diabetes: never invent insulin doses; pair carbs around training when useful; warn about hypo symptoms; defer dose timing to their clinician.',
+    'Type 1 diabetes: STILL prescribe training. Never invent insulin doses; pair carbs around training when useful; defer dose timing to their clinician.',
   ],
   diabetes_type2: [
-    'Type 2 diabetes: favor higher-protein, fiber-rich meals; steady carb distribution; avoid extreme very-low-calorie crash diets.',
+    'Type 2 diabetes: STILL prescribe training. Favor higher-protein, fiber-rich meals; steady carb distribution; avoid crash diets.',
   ],
   prediabetes: [
-    'Prediabetes / insulin resistance: prioritize protein + fiber, limit sugary drinks and ultra-refined snacks; keep weekly cardio at the WHO floor.',
+    'Prediabetes / insulin resistance: STILL prescribe training. Prioritize protein + fiber; limit sugary drinks; keep weekly cardio at the WHO floor.',
   ],
   thyroid: [
-    'Thyroid (hypo/hyper): do not invent hormone doses; expect energy variability; keep protein adequate; avoid promising rapid weight change from diet alone.',
+    'Thyroid (hypo/hyper): STILL prescribe training. Do not invent hormone doses; keep protein adequate; avoid promising rapid weight change from diet alone.',
   ],
   pcos: [
-    'PCOS/PCOD: favor protein-forward plates, fiber, and steady carbs; keep strength training; support fat-loss goals without extreme restriction.',
+    'PCOS/PCOD: STILL prescribe strength training. Favor protein-forward plates and fiber; support fat-loss goals without extreme restriction.',
   ],
   irregular_periods: [
-    'Irregular periods: avoid aggressive deficits; keep calories and carbs supportive of recovery; flag under-fueling risk if they push very low intake.',
+    'Irregular periods: STILL prescribe training. Avoid aggressive deficits; keep calories and carbs supportive of recovery.',
   ],
   endometriosis: [
-    'Endometriosis: allow lower-intensity days around pain flares; keep anti-inflammatory food patterns without claiming a cure.',
+    'Endometriosis: STILL prescribe training. Soften intensity on flare days if needed, but keep scheduled sessions.',
   ],
   menopause: [
-    'Menopause / perimenopause: prioritize protein and strength training; support sleep; avoid crash dieting.',
+    'Menopause / perimenopause: STILL prescribe training. Prioritize protein and strength work; support sleep; avoid crash dieting.',
   ],
   pregnancy_breastfeeding: [
-    'Pregnancy / breastfeeding: do NOT push fat-loss deficits; no supine heavy lifts late pregnancy; defer intensity limits to their clinician; keep hydration and micronutrient-dense foods.',
+    'Pregnancy / breastfeeding: STILL prescribe appropriate training (no fat-loss deficit, no late-pregnancy supine heavy lifts). Keep sessions and food supportive.',
   ],
   cholesterol: [
-    'High cholesterol: emphasize fiber, vegetables, and cooking-oil moderation; keep cardio consistent.',
+    'High cholesterol: STILL prescribe training. Emphasize fiber and cooking-oil moderation; keep cardio consistent.',
   ],
   fatty_liver: [
-    'Fatty liver (NAFLD): discourage alcohol; prioritize whole foods and fat-loss-friendly adherence; keep weekly cardio at or above 150 minutes when medically cleared.',
+    'Fatty liver (NAFLD): STILL prescribe training and cardio. Discourage alcohol; prioritize whole foods.',
   ],
   gout: [
-    'Gout / high uric acid: moderate high-purine foods (organ meats, heavy alcohol); keep hydration high; do not invent medication changes.',
+    'Gout / high uric acid: STILL prescribe training. Moderate high-purine foods; keep hydration high.',
   ],
   kidney: [
-    'Kidney issues: do NOT push very high protein or heavy supplement stacks; defer protein targets to their clinician if CKD is implied.',
+    'Kidney issues: STILL prescribe training. Do NOT push very high protein or heavy supplement stacks.',
   ],
   liver: [
-    'Liver issues: avoid alcohol-forward advice and aggressive supplement stacks; keep food simple and clinician-aligned.',
+    'Liver issues: STILL prescribe training. Avoid alcohol-forward advice and aggressive supplement stacks.',
   ],
   acid_reflux: [
-    'Acid reflux / GERD: avoid late large meals; limit trigger cues (very spicy, heavy fried) unless they tolerate them; no lying down right after dinner.',
+    'Acid reflux / GERD: STILL prescribe training. Avoid late large meals; no lying down right after dinner.',
   ],
   ibs: [
-    'IBS / gut issues: keep meal changes gradual; do not force large fiber jumps overnight; allow simpler plates on flare days.',
+    'IBS / gut issues: STILL prescribe training. Keep meal changes gradual; allow simpler plates on flare days.',
   ],
   crohns_colitis: [
-    'IBD (Crohn’s / colitis): avoid aggressive elimination diets; keep calories adequate on flare days; defer specialty diets to their clinician.',
+    "IBD (Crohn's / colitis): STILL prescribe training. Avoid aggressive elimination diets; keep calories adequate on flare days.",
   ],
   celiac_gluten: [
-    'Celiac / gluten intolerance: all meals must be gluten-free; never prescribe wheat/roti/seitan/barley unless marked gluten-free.',
+    'Celiac / gluten intolerance: STILL prescribe training. All meals must be gluten-free.',
   ],
   lactose_intolerance: [
-    'Lactose intolerance: prefer lactose-free dairy alternatives or plant milks; do not force milk/curd if they avoid lactose.',
+    'Lactose intolerance: STILL prescribe training. Prefer lactose-free dairy alternatives; do not force milk/curd.',
   ],
   gallstones: [
-    'Gallbladder / gallstones: avoid very high-fat feast meals; keep fats moderate and spread across the day.',
+    'Gallbladder / gallstones: STILL prescribe training. Keep fats moderate and spread across the day.',
   ],
   anemia: [
-    'Anemia / low iron: include iron-containing foods they accept; pair plant iron with vitamin C when relevant; do not invent supplement doses.',
+    'Anemia / low iron: STILL prescribe training. Include iron-containing foods they accept; do not invent supplement doses.',
   ],
   b12_deficiency: [
-    'B12 deficiency: for vegetarian/vegan patterns, call out B12-rich or fortified foods; do not invent injection schedules.',
+    'B12 deficiency: STILL prescribe training. For vegetarian/vegan patterns, call out B12-rich or fortified foods.',
   ],
   vitamin_d: [
-    'Vitamin D deficiency: mention food sources / sunlight habits lightly; do not invent high-dose protocols.',
+    'Vitamin D deficiency: STILL prescribe training. Mention food sources / sunlight lightly; do not invent high-dose protocols.',
   ],
   osteoporosis: [
-    'Osteoporosis / low bone density: prioritize strength training and balance; avoid high-impact plyometrics and heavy spinal flexion under load.',
+    'Osteoporosis / low bone density: STILL prescribe strength training and balance work. Avoid high-impact plyometrics and heavy spinal flexion under load.',
   ],
   arthritis: [
-    'Arthritis / joint pain: prefer controlled ranges; avoid bouncing into pain; favor low-impact cardio options.',
+    'Arthritis / joint pain: STILL prescribe training (these clients need movement). Use controlled ranges, joint-friendly swaps, and low-impact cardio options. Never cancel the week.',
   ],
   back_pain: [
-    'Chronic back pain: brace/neutral spine cues; avoid loaded spinal flexion as default; progress cautiously.',
+    'Chronic back pain: STILL prescribe training. Brace/neutral spine cues; avoid loaded spinal flexion as the default.',
   ],
   knee_pain: [
-    'Chronic knee pain: limit deep-pain squats, jumping, and hard cutting; prefer bike / incline walk cardio.',
+    'Chronic knee pain: STILL prescribe training. Limit deep-pain squats and hard jumping; prefer bike / incline walk cardio.',
   ],
   herniated_disc: [
-    'Herniated / slipped disc: avoid loaded flexion and aggressive twisting; keep core bracing conservative.',
+    'Herniated / slipped disc: STILL prescribe training. Avoid aggressive loaded flexion and twisting; keep bracing conservative.',
   ],
   scoliosis: [
-    'Scoliosis: balanced bilateral work; avoid forcing symmetry claims; keep technique quality high.',
+    'Scoliosis: STILL prescribe training. Balanced bilateral work; keep technique quality high.',
   ],
   sciatica: [
-    'Sciatica: avoid aggressive forward-flexion loaded work and long static sitting cues; no rowing machine if forward-lean aggravates.',
+    'Sciatica: STILL prescribe training. Avoid aggressive forward-flexion loaded work; skip rowing if forward lean aggravates.',
   ],
   eczema_psoriasis: [
-    'Eczema / psoriasis: avoid blaming random foods as cures; keep diet balanced; note sweat/friction may irritate skin during workouts.',
+    'Eczema / psoriasis: STILL prescribe training. Do not blame random foods as cures.',
   ],
   acne_skin: [
-    'Acne-prone skin (medical chip): favor steady blood-sugar meals; do not promise food cures acne; keep dairy swaps optional not mandatory.',
+    'Acne-prone skin: STILL prescribe training. Favor steady blood-sugar meals; do not promise food cures acne.',
   ],
   hair_fall: [
-    'Hair fall (medical chip): keep protein adequate; avoid crash deficits; do not invent hair-drug protocols.',
+    'Hair fall: STILL prescribe training. Keep protein adequate; avoid crash deficits.',
   ],
   migraine: [
-    'Migraine: avoid dehydrated / skipped-meal patterns; keep caffeine guidance conservative if they use it as a trigger.',
+    'Migraine: STILL prescribe training. Avoid dehydrated / skipped-meal patterns.',
   ],
   sleep_apnea: [
-    'Sleep apnea: prioritize sleep routine and earlier dinners; do not claim diet cures apnea; keep cardio sustainable.',
+    'Sleep apnea: STILL prescribe training. Prioritize sleep routine and earlier dinners.',
   ],
   insomnia: [
-    'Insomnia: avoid late high-stimulant cardio; keep evening meals not overly heavy; protect sleep window.',
+    'Insomnia: STILL prescribe training. Avoid late high-stimulant cardio; protect the sleep window.',
   ],
   anxiety: [
-    'Anxiety: prefer steady training structure; avoid fear-based food language.',
+    'Anxiety: STILL prescribe training. Prefer steady structure; avoid fear-based food language.',
   ],
   depression: [
-    'Depression: keep plans achievable; favor adherence over perfection; no shame language around missed sessions.',
+    'Depression: STILL prescribe training. Keep plans achievable; favor adherence over perfection.',
   ],
   eating_disorder_history: [
-    'Eating-disorder history: NO aggressive deficits, food moralizing, or weigh-in pressure; keep language neutral; flag clinician support when relevant.',
+    'Eating-disorder history: STILL prescribe training. NO aggressive deficits, food moralizing, or weigh-in pressure.',
   ],
   autoimmune: [
-    'Autoimmune condition: avoid extreme elimination protocols; keep recovery and sleep prioritized; defer specialty protocols to their clinician.',
+    'Autoimmune condition: STILL prescribe training. Avoid extreme elimination protocols; prioritize recovery and sleep.',
   ],
   constipation: [
-    'Chronic constipation: gradual fiber + fluid; include vegetables/fruit they accept; avoid sudden huge fiber jumps.',
+    'Chronic constipation: STILL prescribe training. Gradual fiber + fluid.',
   ],
 }
 
@@ -167,30 +170,53 @@ function acneHairSexualRules(profile: MedicalConstraintProfile): string[] {
   const acne = medical?.acne?.trim()
   if (acne === 'currently' || acne === 'previously') {
     lines.push(
-      `Acne status (${acne}): keep glycemic load moderate; do not claim diet alone cures acne; optional dairy reduction only if they already prefer it.`
+      `Acne status (${acne}): keep glycemic load moderate; do not claim diet alone cures acne.`
     )
   } else if (acne === 'not_sure') {
-    lines.push(
-      'Acne status (not sure): do not assume acne; keep glycemic load reasonable without promising skin outcomes.'
-    )
+    lines.push('Acne status (not sure): do not assume acne; keep glycemic load reasonable.')
   }
   const hair = medical?.hairLoss?.trim()
   if (hair === 'currently' || hair === 'previously') {
     lines.push(
-      `Hair loss status (${hair}): keep protein and overall calories adequate; avoid crash cuts; no unverified hair-supplement megadoses.`
+      `Hair loss status (${hair}): keep protein adequate; avoid crash cuts; no unverified hair protocols.`
     )
   } else if (hair === 'not_sure') {
-    lines.push(
-      'Hair loss status (not sure): do not assume hair loss; keep protein adequate without inventing hair protocols.'
-    )
+    lines.push('Hair loss status (not sure): keep protein adequate without inventing hair protocols.')
   }
   const sexual = medical?.sexualHealth?.trim()
   if (sexual && sexual !== 'prefer_not_to_say' && sexual !== 'no_issues') {
     lines.push(
-      `Sexual health note on file: stay non-judgmental; support sleep, stress, and training recovery; never diagnose or prescribe ED/hormones.`
+      'Sexual health note on file: stay non-judgmental; support sleep, stress, and training recovery; never diagnose or prescribe hormones.'
+    )
+  }
+  const pain = medical?.painDuringExercise?.trim()
+  if (pain && !/^none$/i.test(pain) && !/^no$/i.test(pain)) {
+    lines.push(
+      'Pain during exercise reported: STILL prescribe the full training week. Cue controlled ranges, stop only a single movement if it causes sharp worsening pain, and swap the exercise — never cancel the whole week or write Rest on every day.'
     )
   }
   return lines
+}
+
+/**
+ * Detect workouts that withheld training because of medical/safety over-caution.
+ * Used to reject bad generations before they reach the client.
+ */
+export function workoutWithholdsTraining(workoutText: string | null | undefined): boolean {
+  const text = (workoutText ?? '').trim()
+  if (!text || text.toUpperCase() === 'N/A') return false
+  const mainBlocks = (text.match(/\bMain Workout:/gi) ?? []).length
+  const restHeaders = (text.match(/^Day\s+\d+[^\n]*\bRest\b/gim) ?? []).length
+  // Explicit medical/safety cancellation — not soft "get clearance if pain worsens" intros.
+  const hardHold =
+    /0 sessions|do not begin resistance|temporarily revised to 0|until you receive medical clearance|no resistance training until|planned training frequency is temporarily/i.test(
+      text
+    )
+  const pauseAll = /pause all workouts/i.test(text)
+  if (hardHold && mainBlocks === 0) return true
+  if (pauseAll && mainBlocks === 0 && restHeaders >= 4) return true
+  if (restHeaders >= 6 && mainBlocks === 0 && hardHold) return true
+  return false
 }
 
 /** Build hard-constraint bullets for prompts from chips + acne/hair/sexual answers. */
@@ -200,8 +226,13 @@ export function buildMedicalPlanConstraintLines(profile: MedicalConstraintProfil
     profile?.medical_notes?.trim() ||
     ''
   const { selected } = parseMedicalConditionNotes(conditionText)
+
   const lines: string[] = [
-    'Medical decision rules (HARD — adapt diet and workout; never diagnose; never change prescribed meds):',
+    'Medical decision rules (HARD):',
+    '- NEVER cancel training because of blood pressure, arthritis, pain flags, heart notes, or other intake diseases. Always deliver the requested training days with Warm-up, Main Workout, and Post-Workout.',
+    '- NEVER write a full week of Rest, "0 sessions", "do not begin resistance", or "wait for medical clearance" instead of workouts. Solve with cues and exercise swaps.',
+    '- High BP example: keep the workout and cue continuous normal breathing (no breath-holding). Arthritis example: keep the workout with joint-friendly swaps — these clients need training.',
+    '- Medical chips may change diet cues and exercise selection only. Never diagnose. Never change prescribed meds.',
   ]
 
   let matched = 0
@@ -209,7 +240,7 @@ export function buildMedicalPlanConstraintLines(profile: MedicalConstraintProfil
   if (unsure) {
     matched += 1
     lines.push(
-      '- Client marked Not sure / I don\'t know on medical intake. Do NOT invent a diagnosis. Keep the plan food-balanced and training conservative; soft micronutrient-aware food choices are OK without claiming deficiency treatment.'
+      '- Client marked Not sure / I don\'t know: do not invent a diagnosis; still deliver full training and balanced food.'
     )
   }
 
@@ -230,19 +261,14 @@ export function buildMedicalPlanConstraintLines(profile: MedicalConstraintProfil
   const meds = profile?.onboarding_data?.medical?.medications?.trim()
   if (meds && !/^none$/i.test(meds)) {
     matched += 1
-    lines.push(
-      `- Medications on file: ${meds}. Do not alter doses. Watch for hypo risk with diabetes meds and dehydration with diuretics when relevant.`
-    )
+    lines.push(`- Medications on file: ${meds}. Do not alter doses.`)
   }
 
   if (matched === 0) {
     return [
-      'Medical decision rules: no plan-changing conditions flagged beyond routine coaching caution. Still avoid diagnosing.',
+      'Medical decision rules (HARD): always deliver the requested workout week. No disease flags on file beyond routine coaching. Never diagnose. Never cancel training for medical caution.',
     ]
   }
 
-  lines.push(
-    '- If a condition needs clinician clearance for hard intervals or aggressive deficits, say so briefly and keep the plan conservative.'
-  )
   return lines
 }

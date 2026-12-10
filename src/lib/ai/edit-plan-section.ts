@@ -30,9 +30,11 @@ import {
   HIGH_FLUX_OUTPUT_PAIRING_RULES,
   HIGH_FLUX_PHILOSOPHY_RULES,
   PROTEIN_CALORIE_PROMPT_RULES,
+  WORKOUT_MUST_TRAIN_RULES,
   WORKOUT_SECTION_PROMPT_RULES,
   WORKOUT_VOLUME_PROMPT_RULES,
 } from '@/lib/ai/plan-quality-rules'
+import { workoutWithholdsTraining } from '@/lib/ai/medical-plan-constraints'
 import { buildDietHardConstraintsSection } from '@/lib/ai/prompt-builder'
 import { enforceDietPreference, dietScanOptionsFromProfile } from '@/lib/ai/diet-preference-guard'
 import { applyDietPlanRepair } from '@/lib/ai/diet-plan-repair'
@@ -328,6 +330,7 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
       : null,
     input.section === 'workout' ? EXERCISE_NAME_PROMPT_RULES : null,
     input.section === 'workout' ? WORKOUT_SECTION_PROMPT_RULES : null,
+    input.section === 'workout' ? WORKOUT_MUST_TRAIN_RULES : null,
     input.section === 'workout' && source !== 'coach' ? WORKOUT_VOLUME_PROMPT_RULES : null,
     input.section === 'nutrition' && source !== 'coach'
       ? '- For nutrition sections: if protein is hard to hit with allowed foods, lower protein and keep calories at the Mifflin target. Never inflate protein numbers. Daily totals count only the primary meal option. Do not raise that target to a floor.'
@@ -631,6 +634,15 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
             continue
           }
           throw new ClaudeResponseError(emptyWorkoutErr)
+        }
+        if (input.section === 'workout' && workoutWithholdsTraining(revisedText)) {
+          const withholdErr =
+            'This workout cancelled training for medical reasons. Always prescribe the requested training days with breathing/joint cues and exercise swaps — never a Rest-only week, 0 sessions, or medical-clearance hold.'
+          if (attempt < maxAttempts - 1) {
+            dietRetryHint = withholdErr
+            continue
+          }
+          throw new ClaudeResponseError(withholdErr)
         }
       }
 
@@ -972,6 +984,11 @@ export async function editPlanForClientChange(
   if (countParsedWorkoutExercises(workoutPlan) === 0) {
     throw new ClaudeResponseError(
       'Workout revision has no trackable exercises after parsing. Refusing to overwrite live workout.'
+    )
+  }
+  if (workoutWithholdsTraining(workoutPlan)) {
+    throw new ClaudeResponseError(
+      'Workout revision withheld training for medical reasons. Refusing to overwrite live workout.'
     )
   }
 

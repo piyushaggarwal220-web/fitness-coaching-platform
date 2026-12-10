@@ -65,7 +65,7 @@ const ENTRIES: { title: string; category: AiKnowledgeCategory; content: string }
     title: 'Injury modifications',
     category: 'injuries',
     content:
-      'Never train through sharp pain. Substitute aggravating movements. Recommend medical clearance for acute symptoms.',
+      'Never train through sharp pain. Substitute the aggravating movement and keep the rest of the session. Do not cancel the training week for chronic conditions like blood pressure or arthritis — add breathing or joint-friendly cues instead.',
   },
   {
     title: 'Female-specific considerations',

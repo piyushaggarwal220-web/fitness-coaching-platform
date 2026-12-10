@@ -100,6 +100,7 @@ function buildHardConstraints(profile: OnboardingProfile): string {
     `Workout environment: ${env}`,
     `Expected training days/week: ${trainingDays}`,
     `Fitness goal: ${profile.fitness_goal || 'not set'}`,
+    'Medical conditions must NEVER cancel training days. Reject Rest-only / 0-session / medical-clearance weeks. Keep workouts and add breathing or joint cues instead.',
   ]
   if (targets) {
     lines.push(

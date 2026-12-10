@@ -18,6 +18,7 @@ import { getOnboardingLabel, gymEquipmentConstraintLines, nightShiftHardConstrai
 import { clientCoachNotes } from '@/lib/plan-metadata'
 import {
   DAY_HEADER_PROMPT_RULES,
+  WORKOUT_MUST_TRAIN_RULES,
   DIET_LIFESTYLE_RESPECT_RULES,
   DIET_PREFERENCE_ENFORCEMENT_RULES,
   EXERCISE_NAME_PROMPT_RULES,
@@ -385,7 +386,7 @@ function buildSystemPrompt(
       '- Use the coaching knowledge base as your primary reference.',
       '- Tailor advice to the client profile and latest check-in data.',
       '- Be specific and actionable; avoid generic filler.',
-      '- Flag when professional medical clearance may be needed.',
+      '- Never cancel a training week for medical conditions. Add breathing / joint / diet cues instead.',
       '- Do not invent facts not supported by the provided context.',
     ].join('\n'),
     buildKnowledgeSection(knowledgeEntries),
@@ -481,7 +482,7 @@ function buildOnboardingSection(data: OnboardingData | null | undefined): string
       `Medical intake: conditions ${data.medical.conditions ?? '—'}, pain ${data.medical.painDuringExercise ?? '—'}, medications ${data.medical.medications ?? '—'}, acne ${data.medical.acne ?? '—'}, hair loss ${data.medical.hairLoss ?? '—'}, sexual health ${data.medical.sexualHealth ?? '—'}`
     )
     lines.push(
-      'Note: Medical intake changes diet, cardio intensity, and recovery choices. Never diagnose. Never change prescribed medications. Use conditions (including acne, hair loss, sexual health) when they affect food choices or training safety.'
+      'Note: Medical intake may change food cues and exercise selection only. NEVER cancel training days or write a Rest-only week. Never diagnose. Never change prescribed medications.'
     )
   }
   if (data.diet) {
@@ -792,6 +793,7 @@ function buildHardConstraintsSection(profile: OnboardingProfile): string {
   }
   lines.push(...buildMedicalPlanConstraintLines(profile))
 
+  lines.push(WORKOUT_MUST_TRAIN_RULES)
   lines.push(DAY_HEADER_PROMPT_RULES)
   if (shouldApplyHighFluxRules(profile)) {
     lines.push(HIGH_FLUX_PHILOSOPHY_RULES)

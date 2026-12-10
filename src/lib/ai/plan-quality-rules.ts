@@ -1,5 +1,14 @@
 /** Bump this when protein/calorie/volume prompt rules change so cached hard-constraints refresh. */
-export const PLAN_QUALITY_RULES_VERSION = 'diet-realistic-portions-v38'
+export const PLAN_QUALITY_RULES_VERSION = 'medical-never-cancel-training-v39'
+
+export const WORKOUT_MUST_TRAIN_RULES = [
+  'TRAINING MUST BE DELIVERED (non-negotiable):',
+  '- Always prescribe the client\'s requested training days with Warm-up, Main Workout, and Post-Workout.',
+  '- Medical conditions (blood pressure, arthritis, pain flags, heart notes, diabetes, etc.) NEVER cancel the week. Add safety cues and exercise swaps only.',
+  '- High BP: keep the workout; cue continuous normal breathing — no breath-holding or straining.',
+  '- Arthritis / joint pain: keep the workout with joint-friendly swaps. These clients need training more, not less.',
+  '- NEVER write a Rest-only week, "0 sessions", "do not begin resistance", or "wait for medical clearance" instead of workouts.',
+].join('\n')
 
 /** Platform soft floor before weight-based floor. Prefer formula target when higher. */
 export const DIET_FLOOR_BASE_KCAL = 1800

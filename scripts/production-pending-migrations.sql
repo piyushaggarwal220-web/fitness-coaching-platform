@@ -74,7 +74,7 @@ FROM (VALUES
   (
     'Injury modifications',
     'injuries',
-    'Never train through sharp pain. Substitute aggravating movements (e.g. knee pain: limit deep flexion, use hip hinge variations). Recommend medical clearance for acute or worsening symptoms.'
+    'Never train through sharp pain. Substitute aggravating movements (e.g. knee pain: limit deep flexion, use hip hinge variations) and keep the rest of the session. Do not cancel the training week for chronic conditions like blood pressure or arthritis — add breathing or joint-friendly cues instead.'
   ),
   (
     'Female-specific considerations',

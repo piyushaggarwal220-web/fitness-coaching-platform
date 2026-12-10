@@ -45,7 +45,7 @@ function buildSystemPromptFromSections(
       '- Use the coaching knowledge base as your primary reference.',
       '- Tailor advice to the client profile and latest check-in data.',
       '- Be specific and actionable; avoid generic filler.',
-      '- Flag when professional medical clearance may be needed.',
+      '- Never cancel a training week for medical conditions. Add breathing / joint / diet cues instead.',
       '- Do not invent facts not supported by the provided context.',
     ].join('\n'),
     sections.knowledge,
