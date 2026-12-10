@@ -49,13 +49,10 @@ assert.match(lines, /Arthritis \/ joint pain: STILL prescribe/i)
 assert.doesNotMatch(lines, /recommend medical clearance/i)
 assert.doesNotMatch(lines, /Flag when professional medical clearance/i)
 
-assert.equal(
-  workoutViolatesAvailableDays(goodText, ['tuesday']),
-  null
-)
+assert.equal(workoutViolatesAvailableDays(goodText, ['tuesday']), null)
 assert.match(
   workoutViolatesAvailableDays(goodText, ['wednesday']) ?? '',
-  /monday|Missing training day wednesday/i
+  /Trained on tuesday|Train only on: wednesday/i
 )
 assert.match(
   workoutViolatesAvailableDays(
