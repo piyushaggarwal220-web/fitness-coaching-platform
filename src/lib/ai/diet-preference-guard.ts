@@ -369,6 +369,157 @@ export function dietScanOptionsFromProfile(profile: DietScanProfile | null | und
   }
 }
 
+const ALL_DAYS = [...ALL_WEEKDAYS]
+
+function instructionAddsProtein(
+  instruction: string,
+  kind: 'eggs' | 'fish' | 'chicken'
+): boolean {
+  const ask = instruction.trim()
+  if (!ask) return false
+  const term =
+    kind === 'eggs'
+      ? String.raw`eggs?`
+      : kind === 'fish'
+        ? String.raw`fish|seafood|prawn|shrimp`
+        : String.raw`chicken|mutton|meat`
+  // "can have fish and egg", "add eggs", "include fish in the diet"
+  const patterns = [
+    new RegExp(
+      String.raw`\b(?:add|include|put|use|allow|start|from today|now)\b[\s\S]{0,80}\b(?:${term})\b`,
+      'i'
+    ),
+    new RegExp(
+      String.raw`\b(?:${term})\b[\s\S]{0,60}\b(?:add|include|in(?:to)? the diet|from today|now|allowed|ok|okay)\b`,
+      'i'
+    ),
+    new RegExp(String.raw`\bcan (?:have|eat|take)\b[\s\S]{0,40}\b(?:${term})\b`, 'i'),
+  ]
+  return patterns.some((re) => re.test(ask))
+}
+
+/**
+ * Coach chat edits often expand what the client can eat (e.g. vegetarian → fish + eggs)
+ * before the profile row is updated. Preference safety must follow the coach instruction,
+ * or the rewrite is rejected after the model already did the right thing (Chaithra).
+ */
+export function resolveCoachEditDietSafetyContext(
+  profile: DietScanProfile | null | undefined,
+  instruction: string
+): { preference: string; scan: DietScanOptions; expanded: boolean } {
+  const preference = String(profile?.diet_preference ?? '').trim() || 'vegetarian'
+  const scan = dietScanOptionsFromProfile(profile)
+  const addsEggs = instructionAddsProtein(instruction, 'eggs')
+  const addsFish = instructionAddsProtein(instruction, 'fish')
+  const addsChicken = instructionAddsProtein(instruction, 'chicken')
+  if (!addsEggs && !addsFish && !addsChicken) {
+    return { preference, scan, expanded: false }
+  }
+
+  let nextPreference = preference
+  if (addsFish || addsChicken) {
+    if (preference === 'vegetarian' || preference === 'vegan' || preference === 'eggetarian') {
+      nextPreference = 'non_vegetarian'
+    }
+  } else if (addsEggs && (preference === 'vegetarian' || preference === 'vegan')) {
+    nextPreference = 'eggetarian'
+  }
+
+  const nextScan: DietScanOptions = { ...scan }
+  let expanded = nextPreference !== preference
+  if (addsEggs && (dayCountIsZero(nextScan.eggDaysPerWeek) || !String(nextScan.eggDaysPerWeek ?? '').trim())) {
+    nextScan.eggDaysPerWeek = '7'
+    nextScan.eggAllowedDays = ALL_DAYS
+    expanded = true
+  }
+  if (addsFish && (dayCountIsZero(nextScan.fishDaysPerWeek) || !String(nextScan.fishDaysPerWeek ?? '').trim())) {
+    nextScan.fishDaysPerWeek = '3'
+    nextScan.fishAllowedDays = ALL_DAYS
+    expanded = true
+  }
+  if (
+    addsChicken &&
+    (dayCountIsZero(nextScan.chickenDaysPerWeek) || !String(nextScan.chickenDaysPerWeek ?? '').trim())
+  ) {
+    nextScan.chickenDaysPerWeek = '3'
+    nextScan.chickenAllowedDays = ALL_DAYS
+    expanded = true
+  }
+
+  // Coach override: remove proteins they just allowed from the free-text allergy list
+  // (Chaithra had "egg, chicken" listed while the coach said she can have fish and egg).
+  if (nextScan.allergies && (addsEggs || addsFish || addsChicken)) {
+    const cleaned = stripCoachAllowedProteinsFromAllergyText(nextScan.allergies, {
+      eggs: addsEggs,
+      fish: addsFish,
+      chicken: addsChicken,
+    })
+    if (cleaned !== nextScan.allergies) {
+      nextScan.allergies = cleaned
+      expanded = true
+    }
+  }
+
+  return { preference: nextPreference, scan: nextScan, expanded }
+}
+
+function stripCoachAllowedProteinsFromAllergyText(
+  allergies: string,
+  allow: { eggs: boolean; fish: boolean; chicken: boolean }
+): string {
+  let text = allergies
+  if (allow.eggs) {
+    text = text.replace(/\b(?:eggs?|omelette|omelet|anda)\b/gi, '')
+  }
+  if (allow.fish) {
+    text = text.replace(/\b(?:fish|seafood|prawns?|shrimp)\b/gi, '')
+  }
+  if (allow.chicken) {
+    text = text.replace(/\b(?:chicken|mutton|meat)\b/gi, '')
+  }
+  return text
+    .replace(/[,\s]*\n[,\s]*/g, '\n')
+    .replace(/(?:,\s*){2,}/g, ', ')
+    .replace(/^\s*,\s*|\s*,\s*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
+ * Profile columns to persist when a coach edit expands diet (so the next edit / prompt
+ * matches what the coach already allowed).
+ */
+export function buildCoachEditDietProfilePatch(
+  profile: DietScanProfile | null | undefined,
+  instruction: string
+): {
+  diet_preference: string
+  onboarding_data: NonNullable<DietScanProfile['onboarding_data']>
+} | null {
+  const safety = resolveCoachEditDietSafetyContext(profile, instruction)
+  if (!safety.expanded) return null
+
+  const prev = (profile?.onboarding_data ?? {}) as Record<string, unknown>
+  const prevDiet = (prev.diet ?? {}) as Record<string, unknown>
+  return {
+    diet_preference: safety.preference,
+    onboarding_data: {
+      ...prev,
+      diet: {
+        ...prevDiet,
+        eggDaysPerWeek: safety.scan.eggDaysPerWeek ?? prevDiet.eggDaysPerWeek ?? null,
+        eggAllowedDays: safety.scan.eggAllowedDays ?? prevDiet.eggAllowedDays ?? null,
+        fishDaysPerWeek: safety.scan.fishDaysPerWeek ?? prevDiet.fishDaysPerWeek ?? null,
+        fishAllowedDays: safety.scan.fishAllowedDays ?? prevDiet.fishAllowedDays ?? null,
+        chickenDaysPerWeek: safety.scan.chickenDaysPerWeek ?? prevDiet.chickenDaysPerWeek ?? null,
+        chickenAllowedDays: safety.scan.chickenAllowedDays ?? prevDiet.chickenAllowedDays ?? null,
+        wheyProtein: safety.scan.wheyProtein ?? prevDiet.wheyProtein ?? null,
+        allergies: safety.scan.allergies ?? prevDiet.allergies ?? null,
+      },
+    },
+  }
+}
+
 /** Foods to enlarge on a calorie-floor retry — never dairy/ghee for vegan or lactose-intolerant clients. */
 export function calorieBumpFoodsForProfile(profile: DietScanProfile | null | undefined): string {
   const pref = profile?.diet_preference

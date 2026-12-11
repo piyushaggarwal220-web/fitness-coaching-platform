@@ -38,8 +38,10 @@ export async function logAiGeneration(input: AiGenerationLogInput): Promise<void
       isDraftWorkflow ||
       input.action === 'mid_week_analysis' ||
       input.action.startsWith('coach_section_edit') ||
+      input.action.startsWith('edit_plan_') ||
       input.action === 'openai_quota_probe' ||
-      input.action === 'openai_quota_alert'
+      input.action === 'openai_quota_alert' ||
+      input.success === false
 
     const costs = calculateAiCostUsd(input.model, input.promptTokens, input.completionTokens)
 

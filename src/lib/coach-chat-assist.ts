@@ -1,6 +1,7 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { MODELS } from '@/lib/ai/config'
+import { buildCoachEditDietProfilePatch } from '@/lib/ai/diet-preference-guard'
 import { editPlanSection } from '@/lib/ai/edit-plan-section'
 import { generateOpenAIResponse } from '@/lib/ai/openai'
 import { editedSectionMismatch, sectionsToEdit } from '@/lib/coach-chat-plan-sections'
@@ -333,6 +334,24 @@ export async function publishPlanFromCoachChat(
     editedWorkout: Boolean(workout),
   })
   if (mismatch) throw new Error(mismatch)
+
+  // Coach said she can eat X — keep preference safety and the next prompt in sync.
+  if (touchesNutrition) {
+    const dietPatch = buildCoachEditDietProfilePatch(context.profile, instruction)
+    if (dietPatch) {
+      const { error: profileError } = await admin
+        .from('profiles')
+        .update({
+          diet_preference: dietPatch.diet_preference,
+          onboarding_data: dietPatch.onboarding_data,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', input.clientId)
+      if (profileError) {
+        console.error('[coach-chat-assist] diet preference expand failed:', profileError.message)
+      }
+    }
+  }
 
   const now = new Date().toISOString()
   const version = await getNextPlanVersion(admin, input.clientId)

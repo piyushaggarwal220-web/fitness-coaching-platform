@@ -1,7 +1,9 @@
 import { after, NextResponse } from 'next/server'
 import { ClaudeResponseError } from '@/lib/ai/anthropic'
+import { buildCoachEditDietProfilePatch } from '@/lib/ai/diet-preference-guard'
 import { editPlanSection, type PlanSectionKind } from '@/lib/ai/edit-plan-section'
 import { logAiGeneration } from '@/lib/ai/trace-log'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 
 /** Section rewrites run a long Claude call. */
@@ -93,6 +95,23 @@ export async function POST(request: Request) {
     const started = Date.now()
     try {
       const result = await editPlanSection(job)
+      if (body.section === 'nutrition' && coachInstruction) {
+        const dietPatch = buildCoachEditDietProfilePatch(client, coachInstruction)
+        if (dietPatch) {
+          const admin = createAdminClient()
+          const { error: profileError } = await admin
+            .from('profiles')
+            .update({
+              diet_preference: dietPatch.diet_preference,
+              onboarding_data: dietPatch.onboarding_data,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', clientId)
+          if (profileError) {
+            console.error('[coach/edit-plan-section] diet preference expand failed:', profileError.message)
+          }
+        }
+      }
       await logAiGeneration({
         clientId,
         coachId: coach.id,

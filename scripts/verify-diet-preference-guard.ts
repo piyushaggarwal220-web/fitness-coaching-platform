@@ -4,9 +4,11 @@
  */
 import { readFileSync } from 'node:fs'
 import {
+  buildCoachEditDietProfilePatch,
   calorieBumpFoodsForProfile,
   enforceDietPreference,
   findDietPreferenceViolations,
+  resolveCoachEditDietSafetyContext,
   resolveEggetarianEggSchedule,
 } from '../src/lib/ai/diet-preference-guard'
 
@@ -154,6 +156,54 @@ assert('eggetarian + N/A defaults to all weekdays', naEggs.weekdays.length === 7
 
 const zeroEggs = resolveEggetarianEggSchedule({ eggDaysPerWeek: '0', eggAllowedDays: null })
 assert('explicit 0 egg days means no eggs', !zeroEggs.eggsExpected)
+
+const chaithraProfile = {
+  diet_preference: 'vegetarian',
+  onboarding_data: {
+    diet: {
+      eggDaysPerWeek: '0',
+      allergies: 'Potatoes, brinjal, egg, chicken, pulses',
+    },
+  },
+}
+const coachExpand = resolveCoachEditDietSafetyContext(
+  chaithraProfile,
+  'She can have fish and egg from today. Add both to the diet chart.'
+)
+assert('coach fish+egg expands vegetarian to non_vegetarian', coachExpand.preference === 'non_vegetarian')
+assert('coach fish+egg opens egg days', coachExpand.scan.eggDaysPerWeek === '7')
+assert('coach fish+egg opens fish days', coachExpand.scan.fishDaysPerWeek === '3')
+assert('coach fish+egg strips egg from allergies', !/\begg\b/i.test(coachExpand.scan.allergies ?? ''))
+assert('coach fish+egg keeps chicken allergy text', /\bchicken\b/i.test(coachExpand.scan.allergies ?? ''))
+
+const fishEggPlan = `Day 1 (Monday)
+Breakfast: 2 boiled eggs with toast
+Lunch: grilled fish with rice and salad`
+const chaithraBefore = enforceDietPreference(
+  { meals: [{ example: fishEggPlan }] },
+  chaithraProfile.diet_preference,
+  {
+    eggDaysPerWeek: '0',
+    allergies: chaithraProfile.onboarding_data.diet.allergies,
+  }
+)
+assert('vegetarian + eggDays 0 rejects fish+egg plan', !chaithraBefore.ok)
+const chaithraAfter = enforceDietPreference(
+  { meals: [{ example: fishEggPlan }] },
+  coachExpand.preference,
+  coachExpand.scan
+)
+assert('coach-expanded safety accepts fish+egg plan', chaithraAfter.ok)
+
+const patch = buildCoachEditDietProfilePatch(
+  chaithraProfile,
+  'She can have fish and egg from today. Add both to the diet chart.'
+)
+assert('profile patch sets non_vegetarian', patch?.diet_preference === 'non_vegetarian')
+assert('profile patch writes egg days', patch?.onboarding_data?.diet?.eggDaysPerWeek === '7')
+
+const noExpand = resolveCoachEditDietSafetyContext(chaithraProfile, 'Increase paneer portion at lunch.')
+assert('food-only coach note does not expand diet', !noExpand.expanded)
 
 const promptSrc = readFileSync(new URL('../src/lib/ai/prompt-builder.ts', import.meta.url), 'utf8')
 assert(

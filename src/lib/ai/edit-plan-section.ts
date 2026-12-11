@@ -42,7 +42,11 @@ import {
   buildDietHardConstraintsSection,
   buildWorkoutHardConstraintsSection,
 } from '@/lib/ai/prompt-builder'
-import { enforceDietPreference, dietScanOptionsFromProfile } from '@/lib/ai/diet-preference-guard'
+import {
+  dietScanOptionsFromProfile,
+  enforceDietPreference,
+  resolveCoachEditDietSafetyContext,
+} from '@/lib/ai/diet-preference-guard'
 import { applyDietPlanRepair } from '@/lib/ai/diet-plan-repair'
 import { normalizeAiPlanProse } from '@/lib/ai/plan-format'
 import { classifyPlanText, sectionTextMismatch } from '@/lib/plan-body-kind'
@@ -563,10 +567,20 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
         }
 
         if (input.section === 'nutrition' && input.profile) {
+          const dietSafety =
+            source === 'coach'
+              ? resolveCoachEditDietSafetyContext(
+                  input.profile,
+                  [standingBlock, instruction, input.coachNote ?? ''].filter(Boolean).join('\n')
+                )
+              : {
+                  preference: input.profile.diet_preference ?? '',
+                  scan: dietScanOptionsFromProfile(input.profile),
+                }
           const preferenceSafety = enforceDietPreference(
             { meals: [{ example: revisedText }] },
-            input.profile.diet_preference,
-            dietScanOptionsFromProfile(input.profile)
+            dietSafety.preference,
+            dietSafety.scan
           )
           if (!preferenceSafety.ok) {
             if (attempt < maxAttempts - 1) {
@@ -777,6 +791,10 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
       validationResult: 'error',
       success: false,
       knowledgeRefs: null,
+      renderedOutput: {
+        section: input.section,
+        error: err instanceof Error ? err.message : 'edit failed',
+      },
       rawOutput: { error: err instanceof Error ? err.message : 'edit failed' },
     }).catch(() => undefined)
     throw err
@@ -1020,6 +1038,7 @@ export async function editPlanForClientChange(
   }
 
   if (input.profile) {
+    // Client-change path keeps the stored preference — only coach section edits expand diet.
     const preferenceSafety = enforceDietPreference(
       { meals: [{ example: nutritionPlan }] },
       input.profile.diet_preference,
