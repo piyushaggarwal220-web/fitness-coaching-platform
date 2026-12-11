@@ -67,7 +67,10 @@ import {
   YES_NO_SOMETIMES_OPTIONS,
   ONBOARDING_SECTIONS,
   PAIN_OPTIONS,
-  PROTEIN_DAYS_OPTIONS,
+  dietAllowsDairyQuestion,
+  dietAllowsEggs,
+  dietAllowsMeat,
+  proteinDayCountOptions,
   proteinDaysNeedWeekdays,
   trainingDaysNeedWeekdays,
   parseTrainingDaysPerWeek,
@@ -1846,8 +1849,9 @@ function renderQuestionFields(
                     }
                   : null),
                 ...(v !== 'eggetarian' && v !== 'non_vegetarian'
-                  ? { egg_allowed_days: [] }
+                  ? { egg_days: '', egg_allowed_days: [] }
                   : null),
+                ...(v === 'vegan' ? { dairy_ok: 'no' } : null),
               })
             }
           />
@@ -1872,37 +1876,42 @@ function renderQuestionFields(
     case 'protein_days':
       return (
         <div style={s.stepContent}>
-          <Field label="Egg days per week">
-            <ChipGroup
-              options={PROTEIN_DAYS_OPTIONS}
-              value={form.egg_days}
-              onChange={(v) =>
-                update({
-                  egg_days: v,
-                  egg_allowed_days: proteinDaysNeedWeekdays(v)
-                    ? v === '7'
-                      ? allWeekdayValues()
-                      : form.egg_allowed_days
-                    : [],
-                })
-              }
-            />
-          </Field>
-          {proteinDaysNeedWeekdays(form.egg_days) &&
-            (form.diet_preference === 'eggetarian' || form.diet_preference === 'non_vegetarian') && (
-              <Field label="Which days can you eat eggs?" required hint="Select all days that work for you">
-                <MultiChipGroup
-                  options={WEEKDAY_OPTIONS}
-                  values={form.egg_allowed_days}
-                  onChange={(egg_allowed_days) => update({ egg_allowed_days })}
+          {dietAllowsEggs(form.diet_preference) && (
+            <>
+              <Field label="Egg days per week">
+                <ChipGroup
+                  options={proteinDayCountOptions(
+                    form.diet_preference === 'eggetarian' ? 'eggs_eggetarian' : 'eggs_non_veg'
+                  )}
+                  value={form.egg_days}
+                  onChange={(v) =>
+                    update({
+                      egg_days: v,
+                      egg_allowed_days: proteinDaysNeedWeekdays(v)
+                        ? v === '7'
+                          ? allWeekdayValues()
+                          : form.egg_allowed_days
+                        : [],
+                    })
+                  }
                 />
               </Field>
-            )}
-          {form.diet_preference === 'non_vegetarian' && (
+              {proteinDaysNeedWeekdays(form.egg_days) && (
+                <Field label="Which days can you eat eggs?" required hint="Select all days that work for you">
+                  <MultiChipGroup
+                    options={WEEKDAY_OPTIONS}
+                    values={form.egg_allowed_days}
+                    onChange={(egg_allowed_days) => update({ egg_allowed_days })}
+                  />
+                </Field>
+              )}
+            </>
+          )}
+          {dietAllowsMeat(form.diet_preference) && (
             <>
               <Field label="Chicken days per week">
                 <ChipGroup
-                  options={PROTEIN_DAYS_OPTIONS}
+                  options={proteinDayCountOptions('meat')}
                   value={form.chicken_days}
                   onChange={(v) =>
                     update({
@@ -1927,7 +1936,7 @@ function renderQuestionFields(
               )}
               <Field label="Fish days per week">
                 <ChipGroup
-                  options={PROTEIN_DAYS_OPTIONS}
+                  options={proteinDayCountOptions('meat')}
                   value={form.fish_days}
                   onChange={(v) =>
                     update({

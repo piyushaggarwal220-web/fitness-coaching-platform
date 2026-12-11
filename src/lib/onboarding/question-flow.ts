@@ -3,6 +3,9 @@ import { parseCardioTier } from '@/lib/ai/cardio-tiers'
 import { validateCoachPersonalities } from '@/lib/coach-personality'
 import { validateSelectedPlanGoals } from '@/lib/plan-goals'
 import {
+  dietAllowsDairyQuestion,
+  dietAllowsEggs,
+  dietAllowsMeat,
   movementNeedsRepCount,
   parseTrainingDaysPerWeek,
   proteinDaysNeedWeekdays,
@@ -223,6 +226,8 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
     step: 14,
     section: 'Diet',
     title: 'Which protein sources can you eat, and on which days?',
+    // Vegetarian / vegan must not see egg (or meat) day chips — including N/A.
+    when: (form) => dietAllowsEggs(form.diet_preference) || dietAllowsMeat(form.diet_preference),
   },
   { id: 'whey', step: 14, section: 'Diet', title: 'Do you use whey protein?' },
   {
@@ -274,6 +279,8 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
     section: 'Diet',
     title: 'Do you take dairy?',
     hint: 'Milk, curd, paneer. Allergies stay on the allergy answer.',
+    // Vegan already means no dairy — asking yes/no/sometimes is contradictory.
+    when: (form) => dietAllowsDairyQuestion(form.diet_preference),
   },
   {
     id: 'favorites',
@@ -566,12 +573,25 @@ export function validateIntakeQuestion(
         ? null
         : 'Please choose how much meal variety you want across the week.'
     case 'protein_days': {
-      const eatsEggs =
-        form.diet_preference === 'eggetarian' || form.diet_preference === 'non_vegetarian'
-      if (eatsEggs && proteinDaysNeedWeekdays(form.egg_days) && form.egg_allowed_days.length === 0) {
-        return 'Select which days of the week you can eat eggs.'
+      if (dietAllowsEggs(form.diet_preference)) {
+        if (form.diet_preference === 'eggetarian') {
+          if (!form.egg_days || form.egg_days === 'na' || form.egg_days === '0') {
+            return 'Choose how many days per week you can eat eggs.'
+          }
+        } else if (!form.egg_days || form.egg_days === 'na') {
+          return 'Choose how many days per week you can eat eggs (use 0 if none).'
+        }
+        if (proteinDaysNeedWeekdays(form.egg_days) && form.egg_allowed_days.length === 0) {
+          return 'Select which days of the week you can eat eggs.'
+        }
       }
-      if (form.diet_preference === 'non_vegetarian') {
+      if (dietAllowsMeat(form.diet_preference)) {
+        if (!form.chicken_days || form.chicken_days === 'na') {
+          return 'Choose how many days per week you can eat chicken (use 0 if none).'
+        }
+        if (!form.fish_days || form.fish_days === 'na') {
+          return 'Choose how many days per week you can eat fish (use 0 if none).'
+        }
         if (proteinDaysNeedWeekdays(form.chicken_days) && form.chicken_allowed_days.length === 0) {
           return 'Select which days of the week you can eat chicken.'
         }
@@ -604,6 +624,7 @@ export function validateIntakeQuestion(
     case 'oats':
       return form.oats_ok ? null : 'Please say whether you eat oats.'
     case 'dairy':
+      if (!dietAllowsDairyQuestion(form.diet_preference)) return null
       return form.dairy_ok ? null : 'Please say whether you take dairy.'
     case 'budget':
       if (!form.monthly_food_budget.trim()) return 'Scroll to select your monthly food budget.'

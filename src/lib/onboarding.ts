@@ -599,8 +599,37 @@ export const PROTEIN_DAYS_OPTIONS = [
   { value: '5', label: '5 days' },
   { value: '6', label: '6 days' },
   { value: '7', label: '7 days' },
+  /** Legacy — do not show for new answers. Prefer explicit 0 days. */
   { value: 'na', label: 'N/A' },
 ] as const
+
+export function dietAllowsEggs(preference: string | null | undefined): boolean {
+  return preference === 'eggetarian' || preference === 'non_vegetarian'
+}
+
+export function dietAllowsMeat(preference: string | null | undefined): boolean {
+  return preference === 'non_vegetarian'
+}
+
+export function dietAllowsDairyQuestion(preference: string | null | undefined): boolean {
+  return preference !== 'vegan'
+}
+
+/**
+ * Day-count chips for animal protein. Never offer N/A — that used to confuse
+ * vegetarian clients and produced "Eggs na days/week" planner prompts.
+ * Eggetarian must pick 1–7 (not 0). Non-veg may pick 0 for a protein they skip.
+ */
+export function proteinDayCountOptions(kind: 'eggs_eggetarian' | 'eggs_non_veg' | 'meat'): {
+  value: string
+  label: string
+}[] {
+  return PROTEIN_DAYS_OPTIONS.filter((option) => {
+    if (option.value === 'na') return false
+    if (kind === 'eggs_eggetarian' && option.value === '0') return false
+    return true
+  }).map((option) => ({ value: option.value, label: option.label }))
+}
 
 export const WEEKDAY_OPTIONS = [
   { value: 'monday', label: 'Mon' },
@@ -1458,7 +1487,7 @@ export function buildOnboardingData(
       vegetablesLiked: form.vegetables_liked.trim() || null,
       vegetablesDisliked: form.vegetables_disliked.trim() || null,
       oatsOk: form.oats_ok || null,
-      dairyOk: form.dairy_ok || null,
+      dairyOk: form.diet_preference === 'vegan' ? 'no' : form.dairy_ok || null,
       customNotes: form.diet_custom_notes.trim() || null,
       monthlyFoodBudget: form.monthly_food_budget || null,
       cookingAbility: form.cooking_ability || null,
@@ -1851,18 +1880,25 @@ export function validateOnboardingStep(
     }
     case 14: {
       if (!data.whey_protein) return 'Please indicate whey protein usage.'
-      if (data.diet_preference === 'eggetarian') {
-        // N/A / blank used to reach the planner as "Eggs na days/week" → zero-egg charts.
-        if (!data.egg_days || data.egg_days === 'na' || data.egg_days === '0') {
-          return 'Choose how many days per week you can eat eggs.'
+      if (dietAllowsEggs(data.diet_preference)) {
+        if (data.diet_preference === 'eggetarian') {
+          if (!data.egg_days || data.egg_days === 'na' || data.egg_days === '0') {
+            return 'Choose how many days per week you can eat eggs.'
+          }
+        } else if (!data.egg_days || data.egg_days === 'na') {
+          return 'Choose how many days per week you can eat eggs (use 0 if none).'
+        }
+        if (proteinDaysNeedWeekdays(data.egg_days) && data.egg_allowed_days.length === 0) {
+          return 'Select which days of the week you can eat eggs.'
         }
       }
-      const eatsEggs =
-        data.diet_preference === 'eggetarian' || data.diet_preference === 'non_vegetarian'
-      if (eatsEggs && proteinDaysNeedWeekdays(data.egg_days) && data.egg_allowed_days.length === 0) {
-        return 'Select which days of the week you can eat eggs.'
-      }
-      if (data.diet_preference === 'non_vegetarian') {
+      if (dietAllowsMeat(data.diet_preference)) {
+        if (!data.chicken_days || data.chicken_days === 'na') {
+          return 'Choose how many days per week you can eat chicken (use 0 if none).'
+        }
+        if (!data.fish_days || data.fish_days === 'na') {
+          return 'Choose how many days per week you can eat fish (use 0 if none).'
+        }
         if (proteinDaysNeedWeekdays(data.chicken_days) && data.chicken_allowed_days.length === 0) {
           return 'Select which days of the week you can eat chicken.'
         }
@@ -1878,7 +1914,9 @@ export function validateOnboardingStep(
       if (!data.vegetables_liked.trim()) return 'List the vegetables you like, or write "None".'
       if (!data.vegetables_disliked.trim()) return 'List vegetables you do not want, or write "None".'
       if (!data.oats_ok) return 'Please say whether you eat oats.'
-      if (!data.dairy_ok) return 'Please say whether you take dairy.'
+      if (dietAllowsDairyQuestion(data.diet_preference) && !data.dairy_ok) {
+        return 'Please say whether you take dairy.'
+      }
       return null
     }
     case 16: {
@@ -2159,12 +2197,20 @@ export function buildReviewSections(
       items: [
         { label: 'Diet type', value: getOnboardingLabel('diet_preference', form.diet_preference) },
         { label: 'Meal variety', value: getOnboardingLabel('diet_variety', form.diet_variety) },
-        { label: 'Egg days/week', value: form.egg_days || 'N/A' },
-        { label: 'Egg days', value: formatProteinWeekdays(form.egg_allowed_days) },
-        { label: 'Chicken days/week', value: form.chicken_days || 'N/A' },
-        { label: 'Chicken days', value: formatProteinWeekdays(form.chicken_allowed_days) },
-        { label: 'Fish days/week', value: form.fish_days || 'N/A' },
-        { label: 'Fish days', value: formatProteinWeekdays(form.fish_allowed_days) },
+        ...(dietAllowsEggs(form.diet_preference)
+          ? [
+              { label: 'Egg days/week', value: form.egg_days || 'Not set' },
+              { label: 'Egg days', value: formatProteinWeekdays(form.egg_allowed_days) },
+            ]
+          : []),
+        ...(dietAllowsMeat(form.diet_preference)
+          ? [
+              { label: 'Chicken days/week', value: form.chicken_days || 'Not set' },
+              { label: 'Chicken days', value: formatProteinWeekdays(form.chicken_allowed_days) },
+              { label: 'Fish days/week', value: form.fish_days || 'Not set' },
+              { label: 'Fish days', value: formatProteinWeekdays(form.fish_allowed_days) },
+            ]
+          : []),
         { label: 'Whey protein', value: getOnboardingLabel('whey_protein', form.whey_protein) },
         { label: 'Food allergies', value: form.food_allergies.trim() || 'None' },
         { label: 'Foods disliked', value: form.foods_disliked.trim() || 'None' },
@@ -2173,7 +2219,12 @@ export function buildReviewSections(
         { label: 'Vegetables liked', value: form.vegetables_liked.trim() || 'Not set' },
         { label: 'Vegetables disliked', value: form.vegetables_disliked.trim() || 'Not set' },
         { label: 'Oats', value: getOnboardingLabel('oats_ok', form.oats_ok) || 'Not set' },
-        { label: 'Dairy', value: getOnboardingLabel('dairy_ok', form.dairy_ok) || 'Not set' },
+        {
+          label: 'Dairy',
+          value: dietAllowsDairyQuestion(form.diet_preference)
+            ? getOnboardingLabel('dairy_ok', form.dairy_ok) || 'Not set'
+            : 'No (vegan)',
+        },
         { label: 'Favorite foods', value: form.favorite_foods.trim() || 'Not set' },
         { label: 'Previous diets that failed', value: form.previous_diets_failed.trim() || 'Not set' },
         { label: 'Monthly food budget', value: getOnboardingLabel('monthly_food_budget', form.monthly_food_budget) },
