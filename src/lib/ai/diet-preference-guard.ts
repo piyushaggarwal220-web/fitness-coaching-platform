@@ -507,8 +507,8 @@ export function buildCoachEditDietProfilePatch(
   const safety = resolveCoachEditDietSafetyContext(profile, instruction)
   if (!safety.expanded) return null
 
-  const prev = (profile?.onboarding_data ?? {}) as Record<string, unknown>
-  const prevDiet = (prev.diet ?? {}) as Record<string, unknown>
+  const prev = profile?.onboarding_data ?? {}
+  const prevDiet = prev.diet ?? {}
   return {
     diet_preference: safety.preference,
     onboarding_data: {
