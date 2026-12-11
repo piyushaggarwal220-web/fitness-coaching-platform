@@ -1467,31 +1467,41 @@ export function buildOnboardingData(
       hairLoss: form.hair_loss_status || null,
       sexualHealth: form.sexual_health_status || null,
     },
-    diet: {
-      eggDaysPerWeek: form.egg_days || null,
-      chickenDaysPerWeek: form.chicken_days || null,
-      fishDaysPerWeek: form.fish_days || null,
-      eggAllowedDays:
-        form.egg_allowed_days.length > 0 ? normalizeWeekdayList(form.egg_allowed_days) : null,
-      chickenAllowedDays:
-        form.chicken_allowed_days.length > 0 ? normalizeWeekdayList(form.chicken_allowed_days) : null,
-      fishAllowedDays:
-        form.fish_allowed_days.length > 0 ? normalizeWeekdayList(form.fish_allowed_days) : null,
-      wheyProtein: form.whey_protein || null,
-      allergies: form.food_allergies.trim() || null,
-      foodsDisliked: form.foods_disliked.trim() || null,
-      previousDietsFailed: form.previous_diets_failed.trim() || null,
-      favoriteFoods: form.favorite_foods.trim() || null,
-      fruitsLiked: form.fruits_liked.trim() || null,
-      fruitsDisliked: form.fruits_disliked.trim() || null,
-      vegetablesLiked: form.vegetables_liked.trim() || null,
-      vegetablesDisliked: form.vegetables_disliked.trim() || null,
-      oatsOk: form.oats_ok || null,
-      dairyOk: form.diet_preference === 'vegan' ? 'no' : form.dairy_ok || null,
-      customNotes: form.diet_custom_notes.trim() || null,
-      monthlyFoodBudget: form.monthly_food_budget || null,
-      cookingAbility: form.cooking_ability || null,
-    },
+    diet: (() => {
+      const allowsEggs = dietAllowsEggs(form.diet_preference)
+      const allowsMeat = dietAllowsMeat(form.diet_preference)
+      return {
+        eggDaysPerWeek: allowsEggs ? form.egg_days || null : null,
+        chickenDaysPerWeek: allowsMeat ? form.chicken_days || null : null,
+        fishDaysPerWeek: allowsMeat ? form.fish_days || null : null,
+        eggAllowedDays:
+          allowsEggs && form.egg_allowed_days.length > 0
+            ? normalizeWeekdayList(form.egg_allowed_days)
+            : null,
+        chickenAllowedDays:
+          allowsMeat && form.chicken_allowed_days.length > 0
+            ? normalizeWeekdayList(form.chicken_allowed_days)
+            : null,
+        fishAllowedDays:
+          allowsMeat && form.fish_allowed_days.length > 0
+            ? normalizeWeekdayList(form.fish_allowed_days)
+            : null,
+        wheyProtein: form.whey_protein || null,
+        allergies: form.food_allergies.trim() || null,
+        foodsDisliked: form.foods_disliked.trim() || null,
+        previousDietsFailed: form.previous_diets_failed.trim() || null,
+        favoriteFoods: form.favorite_foods.trim() || null,
+        fruitsLiked: form.fruits_liked.trim() || null,
+        fruitsDisliked: form.fruits_disliked.trim() || null,
+        vegetablesLiked: form.vegetables_liked.trim() || null,
+        vegetablesDisliked: form.vegetables_disliked.trim() || null,
+        oatsOk: form.oats_ok || null,
+        dairyOk: form.diet_preference === 'vegan' ? 'no' : form.dairy_ok || null,
+        customNotes: form.diet_custom_notes.trim() || null,
+        monthlyFoodBudget: form.monthly_food_budget || null,
+        cookingAbility: form.cooking_ability || null,
+      }
+    })(),
     eatingPattern: {
       breakfast: form.breakfast.trim() || null,
       lunch: form.lunch.trim() || null,

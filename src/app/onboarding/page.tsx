@@ -1961,18 +1961,20 @@ function renderQuestionFields(
               )}
             </>
           )}
-          <Field
-            label="Any days or situations where you can’t follow the options above?"
-            hint="Optional — e.g. Tue office lunch is veg only, travel on weekends, can’t cook Thu"
-          >
-            <textarea
-              value={form.diet_custom_notes}
-              onChange={(e) => update({ diet_custom_notes: e.target.value })}
-              rows={3}
-              placeholder="Write exceptions here…"
-              style={s.textarea}
-            />
-          </Field>
+        </div>
+      )
+
+    case 'diet_notes':
+      return (
+        <div style={s.stepContent}>
+          <textarea
+            value={form.diet_custom_notes}
+            onChange={(e) => update({ diet_custom_notes: e.target.value })}
+            rows={4}
+            placeholder="Optional — e.g. Tue office lunch is veg only, travel on weekends, can’t cook Thu"
+            style={s.textarea}
+            aria-label="Diet exceptions"
+          />
         </div>
       )
 

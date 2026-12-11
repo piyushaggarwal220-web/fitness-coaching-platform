@@ -229,6 +229,13 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
     // Vegetarian / vegan must not see egg (or meat) day chips — including N/A.
     when: (form) => dietAllowsEggs(form.diet_preference) || dietAllowsMeat(form.diet_preference),
   },
+  {
+    id: 'diet_notes',
+    step: 14,
+    section: 'Diet',
+    title: 'Any diet exceptions we should know?',
+    hint: 'Optional — e.g. office lunch is veg only on Tue, travel weekends, can’t cook Thu.',
+  },
   { id: 'whey', step: 14, section: 'Diet', title: 'Do you use whey protein?' },
   {
     id: 'allergies',
@@ -601,6 +608,8 @@ export function validateIntakeQuestion(
       }
       return null
     }
+    case 'diet_notes':
+      return null
     case 'whey':
       return form.whey_protein ? null : 'Please indicate whey protein usage.'
     case 'dislikes':

@@ -4,6 +4,8 @@
  */
 import assert from 'node:assert/strict'
 import {
+  INITIAL_ONBOARDING_FORM,
+  buildOnboardingData,
   dietAllowsDairyQuestion,
   dietAllowsEggs,
   dietAllowsMeat,
@@ -11,7 +13,6 @@ import {
 } from '../src/lib/onboarding'
 import { activeIntakeQuestions } from '../src/lib/onboarding/question-flow'
 import type { OnboardingFormData } from '../src/types/database'
-import { INITIAL_ONBOARDING_FORM } from '../src/lib/onboarding'
 
 function form(pref: string): OnboardingFormData {
   return { ...INITIAL_ONBOARDING_FORM, diet_preference: pref }
@@ -53,5 +54,32 @@ assert.ok(
   activeIntakeQuestions(form('vegetarian')).some((q) => q.id === 'dairy'),
   'vegetarian still sees dairy'
 )
+assert.ok(
+  activeIntakeQuestions(form('vegetarian')).some((q) => q.id === 'diet_notes'),
+  'vegetarian still gets diet exception notes'
+)
+assert.ok(
+  activeIntakeQuestions(form('eggetarian')).some((q) => q.id === 'diet_notes'),
+  'eggetarian still gets diet exception notes'
+)
+
+const vegSaved = buildOnboardingData(
+  {
+    ...form('vegetarian'),
+    egg_days: 'na',
+    egg_allowed_days: ['monday'],
+    chicken_days: '3',
+    chicken_allowed_days: ['tuesday'],
+    fish_days: '2',
+    fish_allowed_days: ['wednesday'],
+  },
+  14
+)
+assert.equal(vegSaved.diet?.eggDaysPerWeek ?? null, null, 'veg save clears egg days')
+assert.equal(vegSaved.diet?.chickenDaysPerWeek ?? null, null, 'veg save clears chicken days')
+assert.equal(vegSaved.diet?.fishDaysPerWeek ?? null, null, 'veg save clears fish days')
+
+const veganSaved = buildOnboardingData({ ...form('vegan'), dairy_ok: 'yes' }, 15)
+assert.equal(veganSaved.diet?.dairyOk, 'no', 'vegan save forces dairy no')
 
 console.log('verify-intake-diet-gates: ok')
