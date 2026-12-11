@@ -157,8 +157,11 @@ function normalizeMealLine(value: string): string {
   return stripListPrefix(stripMarkdownDecorators(value.trim()))
 }
 
+// Prefer plurals / "snack option" before bare "snack" so "Snacks 17:00:" and
+  // "Snack option 17:00:" parse as meal headers (Sonali: snacks existed in the
+  // chart but the tracker only showed breakfast/lunch/dinner).
 const MEAL_NAME_PATTERN =
-  'late snack|evening snack|morning meal|evening meal|pre[- ]?workout(?:\\s+meal)?|post[- ]?workout(?:\\s+meal)?|before(?:\\s+bed|\\s+sleep)|mid[- ]?morning|bedtime|breakfast|lunch|dinner|snack|evening|meal'
+  'late snacks?|evening snacks?|morning meal|evening meal|pre[- ]?workout(?:\\s+meal)?|post[- ]?workout(?:\\s+meal)?|before(?:\\s+bed|\\s+sleep)|mid[- ]?morning|bedtime|breakfast|lunch|dinner|snacks?(?:\\s+options?)?|evening|meal'
 
 const CLOCK_TIME = String.raw`\d{1,2}(?::\d{2})?\s*(?:am|pm)?`
 const CLOCK_RANGE = String.raw`${CLOCK_TIME}(?:\s*[–—-]\s*${CLOCK_TIME})?`

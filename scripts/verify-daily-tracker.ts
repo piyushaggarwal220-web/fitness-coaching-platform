@@ -963,6 +963,38 @@ Daily Total: P: 66g | C: 288g | F: 66g | ~2390 kcal`,
 }
 
 {
+  // Sonali: chart had snacks but tracker dropped them — "Snacks" / "Snack option"
+  // must parse as meal headers, not only singular "Snack".
+  const sonaliSnackPlan: Plan = {
+    ...planV1,
+    nutrition_plan: `Day 1 (Monday)
+Breakfast 10:00: 2 boiled eggs with poha
+Lunch 13:00: 2 rotis with dal
+Snacks 17:00: homemade bhel and fruit
+Dinner 20:30: rice with dal
+
+Day 2 (Tuesday)
+Breakfast 10:00: upma
+Lunch 13:00: roti dal
+Snack option 17:00: Maggi with chana
+Dinner 20:30: jawari bhakri`,
+  }
+  const sonaliSnap = buildTrackerSnapshot(sonaliSnackPlan)
+  const mon = sonaliSnap.items.filter((i) => i.type === 'meal' && i.dietDay === 'monday')
+  const tue = sonaliSnap.items.filter((i) => i.type === 'meal' && i.dietDay === 'tuesday')
+  assert(
+    'parses plural Snacks as a meal card',
+    mon.length === 4 &&
+      mon.some((i) => i.type === 'meal' && /^snacks?$/i.test(i.title) && /bhel/i.test(i.foods))
+  )
+  assert(
+    'parses Snack option as a meal card',
+    tue.length === 4 &&
+      tue.some((i) => i.type === 'meal' && /snack/i.test(i.title) && /maggi/i.test(i.foods))
+  )
+}
+
+{
   const aroundPlan: Plan = {
     ...planV1,
     nutrition_plan: `Day 1 (Monday)
