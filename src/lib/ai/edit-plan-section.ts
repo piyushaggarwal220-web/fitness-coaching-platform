@@ -482,6 +482,29 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
         } else {
           revisedText = cleaned
         }
+
+        // Still enforce diet preference (veg/vegan bans), with coach-expanded context when
+        // the instruction adds fish/eggs/chicken. Skip calorie overfeed — coach owns calories.
+        if (input.section === 'nutrition' && input.profile) {
+          const dietSafety = resolveCoachEditDietSafetyContext(
+            input.profile,
+            [standingBlock, instruction, input.coachNote ?? ''].filter(Boolean).join('\n')
+          )
+          const preferenceSafety = enforceDietPreference(
+            { meals: [{ example: revisedText }] },
+            dietSafety.preference,
+            dietSafety.scan
+          )
+          if (!preferenceSafety.ok) {
+            if (attempt < maxAttempts - 1) {
+              dietRetryHint = preferenceSafety.hint
+              continue
+            }
+            throw new ClaudeResponseError(
+              `Diet revision failed preference safety: ${preferenceSafety.error}`
+            )
+          }
+        }
       } else {
         const revisedRaw = stripPlanEditMetaLanguage(
           stripClientWeekHandoffLanguage(normalizeAiPlanProse(extractRevisedText(response.text)))
@@ -567,20 +590,10 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
         }
 
         if (input.section === 'nutrition' && input.profile) {
-          const dietSafety =
-            source === 'coach'
-              ? resolveCoachEditDietSafetyContext(
-                  input.profile,
-                  [standingBlock, instruction, input.coachNote ?? ''].filter(Boolean).join('\n')
-                )
-              : {
-                  preference: input.profile.diet_preference ?? '',
-                  scan: dietScanOptionsFromProfile(input.profile),
-                }
           const preferenceSafety = enforceDietPreference(
             { meals: [{ example: revisedText }] },
-            dietSafety.preference,
-            dietSafety.scan
+            input.profile.diet_preference ?? '',
+            dietScanOptionsFromProfile(input.profile)
           )
           if (!preferenceSafety.ok) {
             if (attempt < maxAttempts - 1) {

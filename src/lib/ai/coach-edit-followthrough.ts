@@ -267,13 +267,30 @@ function instructionWithoutRemovals(instruction: string): string {
     )
 }
 
+/** True when the coach asked for labeled Option 1/2/A plates — not colloquial "different options". */
+export function instructionRequiresNamedOptions(instruction: string): boolean {
+  return (
+    /\b(?:\d+\s+options?|keep\s+\d+\s+options?|with\s+\d+\s+options?)\b/i.test(instruction) ||
+    /\boption\s*[1-9a-c]\b/i.test(instruction) ||
+    /\bnamed options?\b/i.test(instruction)
+  )
+}
+
+function planHasNamedOptions(revised: string): boolean {
+  return /\boptions?\b/i.test(revised) || /\boption\s*[1-9a-c]\b/i.test(revised)
+}
+
 /** Foods the coach told the editor to use, which the rewrite left out. */
 export function coachFoodInclusionMissHint(instruction: string, revised: string): string | null {
   const ask = instructionWithoutRemovals(instruction)
   const missing = INCLUSION_FOODS.filter((food) => food.mention.test(ask) && !food.plan.test(revised)).map(
     (food) => food.label
   )
-  if (/\boptions?\b/i.test(ask) && !/\boption\b/i.test(revised)) missing.push('named options')
+  // "different options every day" means meal variety — do not demand the literal word "option"
+  // (Rehan Hangal: breakfast variety list failed every rewrite that already had poha/paratha/etc.).
+  if (instructionRequiresNamedOptions(ask) && !planHasNamedOptions(revised)) {
+    missing.push('named options')
+  }
   if (missing.length === 0) return null
   return `The instruction named ${missing.join(', ')}. Put each of those into the meals. Do not keep the old plate.`
 }

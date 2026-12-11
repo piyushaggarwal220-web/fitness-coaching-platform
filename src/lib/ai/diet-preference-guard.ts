@@ -369,8 +369,6 @@ export function dietScanOptionsFromProfile(profile: DietScanProfile | null | und
   }
 }
 
-const ALL_DAYS = [...ALL_WEEKDAYS]
-
 function instructionAddsProtein(
   instruction: string,
   kind: 'eggs' | 'fish' | 'chicken'
@@ -412,8 +410,17 @@ export function resolveCoachEditDietSafetyContext(
   const addsEggs = instructionAddsProtein(instruction, 'eggs')
   const addsFish = instructionAddsProtein(instruction, 'fish')
   const addsChicken = instructionAddsProtein(instruction, 'chicken')
+  // Coach rewrites own protein day placement (e.g. chicken only M/W/F in intake, but
+  // the rewrite spreads chicken). Weekday locks still apply to client/auto edits.
+  const coachUnlockedScan: DietScanOptions = {
+    ...scan,
+    eggAllowedDays: null,
+    chickenAllowedDays: null,
+    fishAllowedDays: null,
+  }
+
   if (!addsEggs && !addsFish && !addsChicken) {
-    return { preference, scan, expanded: false }
+    return { preference, scan: coachUnlockedScan, expanded: false }
   }
 
   let nextPreference = preference
@@ -425,16 +432,18 @@ export function resolveCoachEditDietSafetyContext(
     nextPreference = 'eggetarian'
   }
 
-  const nextScan: DietScanOptions = { ...scan }
+  const nextScan: DietScanOptions = { ...coachUnlockedScan }
   let expanded = nextPreference !== preference
+  const fishDaysBlankOrNa =
+    dayCountIsZero(nextScan.fishDaysPerWeek) ||
+    !String(nextScan.fishDaysPerWeek ?? '').trim() ||
+    String(nextScan.fishDaysPerWeek).trim().toLowerCase() === 'na'
   if (addsEggs && (dayCountIsZero(nextScan.eggDaysPerWeek) || !String(nextScan.eggDaysPerWeek ?? '').trim())) {
     nextScan.eggDaysPerWeek = '7'
-    nextScan.eggAllowedDays = ALL_DAYS
     expanded = true
   }
-  if (addsFish && (dayCountIsZero(nextScan.fishDaysPerWeek) || !String(nextScan.fishDaysPerWeek ?? '').trim())) {
+  if (addsFish && fishDaysBlankOrNa) {
     nextScan.fishDaysPerWeek = '3'
-    nextScan.fishAllowedDays = ALL_DAYS
     expanded = true
   }
   if (
@@ -442,7 +451,6 @@ export function resolveCoachEditDietSafetyContext(
     (dayCountIsZero(nextScan.chickenDaysPerWeek) || !String(nextScan.chickenDaysPerWeek ?? '').trim())
   ) {
     nextScan.chickenDaysPerWeek = '3'
-    nextScan.chickenAllowedDays = ALL_DAYS
     expanded = true
   }
 
