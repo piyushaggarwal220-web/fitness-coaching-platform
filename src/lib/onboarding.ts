@@ -1851,6 +1851,12 @@ export function validateOnboardingStep(
     }
     case 14: {
       if (!data.whey_protein) return 'Please indicate whey protein usage.'
+      if (data.diet_preference === 'eggetarian') {
+        // N/A / blank used to reach the planner as "Eggs na days/week" → zero-egg charts.
+        if (!data.egg_days || data.egg_days === 'na' || data.egg_days === '0') {
+          return 'Choose how many days per week you can eat eggs.'
+        }
+      }
       const eatsEggs =
         data.diet_preference === 'eggetarian' || data.diet_preference === 'non_vegetarian'
       if (eatsEggs && proteinDaysNeedWeekdays(data.egg_days) && data.egg_allowed_days.length === 0) {

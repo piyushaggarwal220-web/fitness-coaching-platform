@@ -26,7 +26,12 @@ import {
   loadPublishedPromptsForAction,
 } from '@/lib/ai/prompt-library-loader'
 import { extractJsonCandidates, parseJsonFromModelResponse } from '@/lib/ai/json-extract'
-import { enforceDietPreference, calorieBumpFoodsForProfile, dietScanOptionsFromProfile } from '@/lib/ai/diet-preference-guard'
+import {
+  calorieBumpFoodsForProfile,
+  dietScanOptionsFromProfile,
+  enforceDietPreference,
+  resolveEggetarianEggSchedule,
+} from '@/lib/ai/diet-preference-guard'
 import { applyDietPlanRepair, fastingWeekdaysFromNotes } from '@/lib/ai/diet-plan-repair'
 import {
   collectDietProse,
@@ -769,9 +774,13 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       ].join(' ')
     }
     if (pref === 'eggetarian') {
+      const eggSchedule = resolveEggetarianEggSchedule(diet)
       return [
         'CRITICAL EGGETARIAN CONSTRAINTS:',
-        'Never chicken, fish, mutton, or prawn. Eggs only on allowed weekdays from Hard Constraints.',
+        'Never chicken, fish, mutton, or prawn.',
+        eggSchedule.eggsExpected
+          ? `Include eggs on ${eggSchedule.daysPerWeek} days/week (${eggSchedule.weekdays.join(', ')}). Do not leave the chart egg-free.`
+          : 'Egg days are 0 — use plant/dairy protein only, still no meat or fish.',
         ...extra,
       ].join(' ')
     }

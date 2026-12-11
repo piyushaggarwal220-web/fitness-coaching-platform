@@ -7,6 +7,7 @@ import {
   calorieBumpFoodsForProfile,
   enforceDietPreference,
   findDietPreferenceViolations,
+  resolveEggetarianEggSchedule,
 } from '../src/lib/ai/diet-preference-guard'
 
 let failed = 0
@@ -144,6 +145,20 @@ assert(
 assert(
   'a cloned week is not shipped when variety was requested',
   generatePlanSrc.includes('Diet plan ignored the requested variety after')
+)
+
+const naEggs = resolveEggetarianEggSchedule({ eggDaysPerWeek: 'na', eggAllowedDays: null })
+assert('eggetarian + N/A egg days still expects eggs', naEggs.eggsExpected)
+assert('eggetarian + N/A defaults to 7 days', naEggs.daysPerWeek === '7')
+assert('eggetarian + N/A defaults to all weekdays', naEggs.weekdays.length === 7)
+
+const zeroEggs = resolveEggetarianEggSchedule({ eggDaysPerWeek: '0', eggAllowedDays: null })
+assert('explicit 0 egg days means no eggs', !zeroEggs.eggsExpected)
+
+const promptSrc = readFileSync(new URL('../src/lib/ai/prompt-builder.ts', import.meta.url), 'utf8')
+assert(
+  'prompt builder resolves eggetarian N/A instead of writing Eggs na',
+  promptSrc.includes('resolveEggetarianEggSchedule') && !promptSrc.includes('Eggs ${eggDays} days/week')
 )
 
 if (failed > 0) {

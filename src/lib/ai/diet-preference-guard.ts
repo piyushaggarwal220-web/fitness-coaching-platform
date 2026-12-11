@@ -33,6 +33,55 @@ export type DietScanOptions = {
   allergies?: string | null
 }
 
+const ALL_WEEKDAYS = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+] as const
+
+/**
+ * Eggetarian + blank/N/A egg days still means the client eats eggs.
+ * Vanshaj regression: questionnaire said eggetarian + eggDaysPerWeek "na",
+ * prompt wrote "Eggs na days/week", and the model produced a zero-egg chart.
+ */
+export function resolveEggetarianEggSchedule(
+  diet:
+    | {
+        eggDaysPerWeek?: string | number | null
+        eggAllowedDays?: string[] | null
+      }
+    | null
+    | undefined
+): { daysPerWeek: string; weekdays: string[]; eggsExpected: boolean } {
+  const weekdays = (diet?.eggAllowedDays ?? [])
+    .map((d) => String(d).trim().toLowerCase())
+    .filter(Boolean)
+  const raw = diet?.eggDaysPerWeek
+  const asStr = raw == null ? '' : String(raw).trim().toLowerCase()
+
+  if (asStr === '0') {
+    return { daysPerWeek: '0', weekdays: [], eggsExpected: false }
+  }
+
+  if (!asStr || asStr === 'na') {
+    return {
+      daysPerWeek: weekdays.length > 0 ? String(weekdays.length) : '7',
+      weekdays: weekdays.length > 0 ? weekdays : [...ALL_WEEKDAYS],
+      eggsExpected: true,
+    }
+  }
+
+  if (weekdays.length > 0) {
+    return { daysPerWeek: asStr, weekdays, eggsExpected: true }
+  }
+
+  return { daysPerWeek: asStr, weekdays: [...ALL_WEEKDAYS], eggsExpected: true }
+}
+
 type DietScanProfile = {
   diet_preference?: string | null
   onboarding_data?: {

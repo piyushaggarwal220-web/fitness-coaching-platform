@@ -1,4 +1,7 @@
-import { dietPreferenceBannedListForPrompt } from '@/lib/ai/diet-preference-guard'
+import {
+  dietPreferenceBannedListForPrompt,
+  resolveEggetarianEggSchedule,
+} from '@/lib/ai/diet-preference-guard'
 import { formatCalorieTargetPrompt } from '@/lib/ai/calorie-targets'
 import { buildMedicalPlanConstraintLines } from '@/lib/ai/medical-plan-constraints'
 import type { ComplexityScoreResult } from '@/lib/ai/complexity-score'
@@ -601,13 +604,16 @@ export function buildDietHardConstraintsSection(profile: OnboardingProfile): str
       '- VEGAN banned words: ghee, butter, milk, curd, dahi, yogurt, paneer, cheese, cream, whey, honey, egg, eggs.'
     )
   } else if (profile.diet_preference === 'eggetarian') {
-    const eggDays = diet?.eggDaysPerWeek ?? '0'
-    const eggWeekdays = (diet?.eggAllowedDays ?? []).filter(Boolean)
-    lines.push(
-      `- EGGETARIAN: Eggs only as animal protein — no chicken, fish, mutton, or prawn. Eggs ${eggDays} days/week${
-        eggWeekdays.length > 0 ? ` on: ${eggWeekdays.join(', ')}` : ''
-      } — schedule egg meals only on those weekdays.`
-    )
+    const eggSchedule = resolveEggetarianEggSchedule(diet)
+    if (!eggSchedule.eggsExpected) {
+      lines.push(
+        '- EGGETARIAN with 0 egg days: no eggs. Use dal, paneer, soya, chana, dairy, nuts only — never chicken, fish, mutton, or prawn.'
+      )
+    } else {
+      lines.push(
+        `- EGGETARIAN: Eggs only as animal protein — no chicken, fish, mutton, or prawn. Put eggs on ${eggSchedule.daysPerWeek} days/week on: ${eggSchedule.weekdays.join(', ')}. Do not leave the week egg-free.`
+      )
+    }
   } else   if (profile.diet_preference === 'non_vegetarian') {
     const eggDays = diet?.eggDaysPerWeek ?? '0'
     const chickenDays = diet?.chickenDaysPerWeek ?? '0'
