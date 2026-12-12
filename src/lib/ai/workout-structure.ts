@@ -243,11 +243,18 @@ export function assessWorkoutStructure(
     }
     const seen = new Set<string>()
     for (const exercise of day.exercises) {
-      if (seen.has(exercise.name)) {
+      // Equipment stays in the duplicate key. Dumbbell Biceps Curl and Barbell
+      // Biceps Curl are different lifts; stripping equipment made them look repeated.
+      const duplicateKey = exercise.label
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (seen.has(duplicateKey)) {
         errors.push(`${day.weekday} lists ${exercise.name} twice. Each exercise once per day. Do not repeat it in the warm-up and the main work.`)
         break
       }
-      seen.add(exercise.name)
+      seen.add(duplicateKey)
     }
   }
 

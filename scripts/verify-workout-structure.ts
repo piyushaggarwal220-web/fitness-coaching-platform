@@ -117,6 +117,17 @@ Dumbbell Bench Press: 2 sets x 10 reps
 Dumbbell Bench Press: 3 sets x 8 reps
 `
 assert.ok(assessWorkoutStructure(twice).some((line) => /twice/i.test(line)))
+
+const curlVariants = `
+Day 2 (Tuesday): Pull
+Main Workout:
+Lat Pulldown: 4 sets x 8 reps
+Seated Cable Row: 3 sets x 10 reps
+Dumbbell Biceps Curl: 3 sets x 10 reps
+Barbell Biceps Curl: 3 sets x 10 reps
+Hammer Curl: 3 sets x 12 reps
+`
+assert.equal(assessWorkoutStructure(curlVariants).some((line) => /twice/i.test(line)), false)
 assert.deepEqual(assessWorkoutStructure(good), [])
 
 const benchOnPull = `
