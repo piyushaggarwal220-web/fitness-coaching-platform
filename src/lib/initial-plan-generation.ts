@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { generatedCardioFormData, generatedDietFormData, generatedSupplementFormData, generatedWorkoutFormData } from '@/lib/ai/plan-format'
-import { generatePlan } from '@/lib/ai/generate-plan'
+import { generatePlan, type GeneratePlanResult } from '@/lib/ai/generate-plan'
+import { buildFallbackInitialWorkout } from '@/lib/ai/fallback-initial-workout'
 import { loadClientJourneySnapshot } from '@/lib/ai/client-journey'
 import { selectKnowledgeCategories } from '@/lib/ai/prompt-builder'
 import { logAiGeneration } from '@/lib/ai/trace-log'
@@ -453,9 +454,86 @@ export async function processInitialPlanGeneration(jobId: string): Promise<void>
               })
               .eq('id', job.id)
               .eq('status', 'generating')
+            job.draft_plan_id = partial.data.id
           }
         }
-        throw workoutError
+
+        // A failed workout must not leave the client without a plan or restart a spend loop.
+        // Use a deterministic starter week from the intake and continue delivery.
+        const fallbackWorkout = buildFallbackInitialWorkout(profile).trim()
+        if (!fallbackWorkout) throw workoutError
+        workoutResult = {
+          generatedPlan: {
+            workout_plan: { overview: fallbackWorkout, days: [] },
+            nutrition_plan: { calories: 0, protein: 0, carbs: 0, fat: 0, meals: [] },
+            cardio_plan: { sessions: [] },
+            supplement_plan: { items: [] },
+            coach_notes: '',
+          },
+          model: 'fallback-initial-workout',
+          complexityScore: { score: 0, recommendedModel: 'fallback' },
+          estimatedTokens: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          retryCount: 0,
+          promptVersion: 'fallback-initial-workout',
+        } as unknown as GeneratePlanResult
+        await logAiGeneration({
+          clientId: profile.id,
+          coachId: job.coach_id,
+          action: 'onboarding_background_initial_workout',
+          model: null,
+          latencyMs: 0,
+          promptTokens: null,
+          completionTokens: null,
+          retryCount: 0,
+          validationResult: 'fallback',
+          success: true,
+          knowledgeRefs: null,
+          renderedOutput: {
+            fallback: true,
+            reason: workoutError instanceof Error ? workoutError.message.slice(0, 400) : 'workout generation failed',
+          },
+        })
+      }
+
+      const savedWorkout = workoutResult
+        ? generatedWorkoutFormData(workoutResult.generatedPlan, profile.id).workout_plan.trim()
+        : ''
+      if (savedWorkout && job.draft_plan_id) {
+        await updateAiPlanDraft(admin, job.draft_plan_id, {
+          workout_plan: savedWorkout,
+          title: 'AI Draft · Partial (diet and workout saved)',
+        })
+      } else if (savedWorkout) {
+        const dietOnly = reusedDiet
+          ?? (dietResult ? generatedDietFormData(dietResult.generatedPlan, profile.id) : null)
+        if (dietOnly) {
+          const saved = await persistAiPlanDraft(admin, {
+            clientId: profile.id,
+            coachId: job.coach_id,
+            form: {
+              ...dietOnly,
+              workout_plan: savedWorkout,
+              cardio_plan: '',
+              supplement_plan: '',
+              coach_notes: '',
+              title: 'Complete Coaching Plan (Draft)',
+            },
+            title: 'AI Draft · Partial (diet and workout saved)',
+          })
+          if (saved.data) {
+            await admin
+              .from('initial_plan_generation_jobs')
+              .update({
+                draft_plan_id: saved.data.id,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', job.id)
+              .eq('status', 'generating')
+            job.draft_plan_id = saved.data.id
+          }
+        }
       }
     }
 

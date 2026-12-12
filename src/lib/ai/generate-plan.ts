@@ -509,6 +509,9 @@ export function validateGeneratedPlan(
         'workout_plan.overview must prescribe real training days. Do not cancel the week for medical conditions — use breathing/joint cues and exercise swaps instead of Rest-only or medical-hold language.',
     }
   }
+  // The client-facing week lives in overview. Models sometimes omit days entirely.
+  // Treat a missing days field as an empty list so a complete overview is not discarded.
+  if (workout.days == null) workout.days = []
   if (!isArray(workout.days)) return { plan: null, error: 'workout_plan.days must be an array.' }
 
   const nutrition = value.nutrition_plan
