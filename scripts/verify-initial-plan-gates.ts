@@ -110,6 +110,10 @@ assert.equal(
   null
 )
 assert.equal(coachFoodInclusionMissHint('remove paneer', 'Lunch: dal and roti'), null)
+// "3 rotis" is the same food as "roti" (Suryansh Raj edit failed because the plural did not match).
+assert.equal(coachFoodInclusionMissHint('keep roti at lunch', 'Lunch: 3 rotis with dal'), null)
+assert.equal(coachFoodInclusionMissHint('keep roti at lunch', 'Lunch: 2 chapatis with dal'), null)
+assert.match(coachFoodInclusionMissHint('keep roti at lunch', 'Lunch: rice and dal') ?? '', /roti/)
 // Colloquial "different options every day" must not demand the literal word "option"
 // (Mohammed Rehan Hangal breakfast-variety edit failed every attempt on this).
 assert.equal(

@@ -806,6 +806,7 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
       knowledgeRefs: null,
       renderedOutput: {
         section: input.section,
+        instruction,
         error: err instanceof Error ? err.message : 'edit failed',
       },
       rawOutput: { error: err instanceof Error ? err.message : 'edit failed' },

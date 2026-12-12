@@ -250,7 +250,7 @@ const INCLUSION_FOODS: { label: string; mention: RegExp; plan: RegExp }[] = [
   { label: 'poha', mention: /\bpoha\b/i, plan: /\bpoha\b/i },
   { label: 'upma', mention: /\bupma\b/i, plan: /\bupma\b/i },
   { label: 'jowar bhakri', mention: /\b(jowar|jwar|bhakri|bhakari|bakri)\b/i, plan: /\b(jowar|jwar|bhakri|bhakari|bakri)\b/i },
-  { label: 'roti', mention: /\b(roti|chapati|chapatti)\b/i, plan: /\b(roti|chapati|chapatti)\b/i },
+  { label: 'roti', mention: /\b(rotis?|chapatis?|chapattis?)\b/i, plan: /\b(rotis?|chapatis?|chapattis?)\b/i },
   { label: 'cucumber', mention: /\bcucumbers?\b/i, plan: /\bcucumbers?\b/i },
   { label: 'banana', mention: /\bbananas?\b/i, plan: /\bbananas?\b/i },
   { label: 'dry fruits', mention: /\bdry fruits?\b/i, plan: /\bdry fruits?\b/i },
