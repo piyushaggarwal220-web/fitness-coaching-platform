@@ -52,7 +52,16 @@ const COMMON_EXTRA_EXERCISE =
 
 export function isCommonYouTubeExercise(name: string): boolean {
   // "Push-Up" and "Pull-Up" are the same moves as "Push Up" and "Pull Up".
-  const key = name.toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim()
+  // "Low to High Cable Fly" is a normal cable fly. The word "to" is only a custom
+  // marker when it is not that direction phrase (Yuvraj Bhatia workout loop).
+  const key = name
+    .toLowerCase()
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b(low to high|high to low)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
   if (!key || CUSTOM_EXERCISE.test(key)) return false
   return COMMON_EXERCISE.test(key) || COMMON_EXTRA_EXERCISE.test(key)
 }
