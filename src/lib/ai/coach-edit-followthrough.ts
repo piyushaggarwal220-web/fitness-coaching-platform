@@ -265,6 +265,9 @@ function instructionWithoutRemovals(instruction: string): string {
       /\b(?:remove|drop|cut out|eliminate|avoid|without|no more)\b[^.]{0,80}?(?=,?\s*\b(?:add|use|eats?|with|keep|for|and can)\b|$)/gi,
       ' '
     )
+    .replace(/\b(?:replace|swap)\s+[^.]{1,40}?\s+(?:with|for)\b/gi, ' ')
+    .replace(/\binstead of\s+[^.]{1,40}?(?=\s+(?:use|add|with|for)|[.,]|$)/gi, ' ')
+    .replace(/\b(?:change|switch)\s+[^.]{1,40}?\s+to\b/gi, ' ')
 }
 
 /** True when the coach asked for labeled Option 1/2/A plates — not colloquial "different options". */

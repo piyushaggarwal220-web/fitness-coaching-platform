@@ -114,6 +114,8 @@ assert.equal(coachFoodInclusionMissHint('remove paneer', 'Lunch: dal and roti'),
 assert.equal(coachFoodInclusionMissHint('keep roti at lunch', 'Lunch: 3 rotis with dal'), null)
 assert.equal(coachFoodInclusionMissHint('keep roti at lunch', 'Lunch: 2 chapatis with dal'), null)
 assert.match(coachFoodInclusionMissHint('keep roti at lunch', 'Lunch: rice and dal') ?? '', /roti/)
+assert.equal(coachFoodInclusionMissHint('replace roti with rice at lunch', 'Lunch: rice and dal'), null)
+assert.equal(coachFoodInclusionMissHint('change roti to rice', 'Lunch: rice and dal'), null)
 // Colloquial "different options every day" must not demand the literal word "option"
 // (Mohammed Rehan Hangal breakfast-variety edit failed every attempt on this).
 assert.equal(
