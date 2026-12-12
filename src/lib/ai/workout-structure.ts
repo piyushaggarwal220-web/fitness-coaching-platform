@@ -50,6 +50,10 @@ const CUSTOM_EXERCISE =
 const COMMON_EXTRA_EXERCISE =
   /\b((?:incline|decline|overhead|seated|standing|military|arnold)\s+(?:dumbbell |barbell |machine |db |bb )?press|burpees?|russian twists?|hip hinges?|band pull aparts?|pull aparts?|hollow holds?|jumping jacks?|high knees?|skipping|jump rope)\b/i
 
+/** Common home bodyweight moves the gym list misses. "Shoulder Tap" is searchable and ordinary. */
+const COMMON_HOME_EXERCISE =
+  /\b(shoulder taps?|plank shoulder taps?|fire hydrants?|clamshells?|inchworms?|bear crawls?|flutter kicks?|pikes?|pike push ups?|side lying leg raises?)\b/i
+
 export function isCommonYouTubeExercise(name: string): boolean {
   // "Push-Up" and "Pull-Up" are the same moves as "Push Up" and "Pull Up".
   // "Low to High Cable Fly" is a normal cable fly. The word "to" is only a custom
@@ -63,7 +67,7 @@ export function isCommonYouTubeExercise(name: string): boolean {
     .replace(/\s+/g, ' ')
     .trim()
   if (!key || CUSTOM_EXERCISE.test(key)) return false
-  return COMMON_EXERCISE.test(key) || COMMON_EXTRA_EXERCISE.test(key)
+  return COMMON_EXERCISE.test(key) || COMMON_EXTRA_EXERCISE.test(key) || COMMON_HOME_EXERCISE.test(key)
 }
 
 export type TrainingDay = {
