@@ -107,6 +107,8 @@ export type TrackerCardioItem = {
   activity: string
   target: string
   unit: string
+  /** Client-facing instruction for this cardio session. */
+  detail?: string
   sortOrder: number
 }
 

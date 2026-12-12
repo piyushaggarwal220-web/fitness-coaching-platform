@@ -8,8 +8,9 @@
  * Floor: at least 30 minutes a day on 5 days (150 min / week), aligned with the
  * WHO adult moderate aerobic minimum. Never prescribe below that floor.
  *
- * Tracker contract: every non-steps line becomes one cardio item. Keep the
- * elevated line starting with "Elevated cardio:" and its first "N min" as the target.
+ * Tracker contract: the steps line is a steps item. The elevated line starts
+ * with "Elevated cardio:" and its first "N min" is the cardio target.
+ * Heart-rate and after-lifting lines are guidance on that cardio item.
  */
 
 import { defaultDailyStepTarget, extractStepCount, formatStepsOnlyCardio } from '@/lib/ai/cardio-steps'
@@ -228,7 +229,10 @@ export function buildCardioPlanText(
   source: CardioTierSource = null
 ): string {
   const lines: string[] = []
-  if (tierKeepsSteps(tier) && steps != null) lines.push(formatStepsOnlyCardio(steps))
+  if (tierKeepsSteps(tier) && steps != null) {
+    lines.push(`Daily step target: ${formatStepsOnlyCardio(steps)}`)
+    lines.push('This walking target is separate from cardio.')
+  }
 
   const preferred = usablePreferredModes(source, lowImpact)
   const gym = trainsAtGymLocation(trainingLocation(source))

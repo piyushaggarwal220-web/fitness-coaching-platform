@@ -23,6 +23,7 @@ import { buildTrackerSnapshot } from '../src/lib/daily-tracker/parser'
 import { applyLifestyleGuidance } from '../src/lib/lifestyle-guidance'
 import { CARDIO_TIME_OPTIONS, formatMedicalConditionNotes } from '../src/lib/onboarding'
 import { cardioTextForAnswer } from '../src/lib/cardio-time-update'
+import { splitStepsAndCardioPlan } from '../src/lib/cardio-plan-display'
 
 function pass(label: string) {
   console.log(`  ✓ ${label}`)
@@ -139,7 +140,37 @@ const plentySteps = plentyCardio.find((i) => i.unit === 'steps')
 const plentyElevated = plentyCardio.find((i) => i.unit === 'min')
 assert.ok(plentySteps && String(plentySteps.target) === '9000')
 assert.ok(plentyElevated && String(plentyElevated.target) === '30')
+assert.equal(plentyCardio.filter((i) => i.unit !== 'steps').length, 1)
+assert.ok(plentyElevated && 'detail' in plentyElevated && String(plentyElevated.detail ?? '').includes('Elevated cardio'))
 pass('tracker shows steps and a 30 min elevated cardio item')
+
+const splitPlenty = splitStepsAndCardioPlan(plentyText)
+assert.match(splitPlenty.steps, /9000 steps/)
+assert.match(splitPlenty.steps, /does not complete cardio/)
+assert.equal(splitStepsAndCardioPlan('10000 steps').steps, '10000 steps a day.')
+assert.equal(splitStepsAndCardioPlan('10000 steps').cardio, '')
+assert.doesNotMatch(splitPlenty.steps, /Elevated cardio/)
+assert.match(splitPlenty.cardio, /Elevated cardio/)
+assert.doesNotMatch(splitPlenty.cardio, /9000 steps/)
+assert.match(splitPlenty.cardio, /separate from your step target/i)
+pass('plan display keeps the step target apart from cardio')
+
+const splitLegacy = splitStepsAndCardioPlan(
+  '6000 steps\nElevated cardio: 30 min, 5 days a week (150 min a week). Do this at home.\nHeart rate: no watch on file. Use the talk test.'
+)
+assert.match(splitLegacy.steps, /6000 steps/)
+assert.doesNotMatch(splitLegacy.steps, /Elevated cardio/)
+assert.match(splitLegacy.cardio, /Elevated cardio/)
+assert.match(splitLegacy.cardio, /Heart rate/)
+pass('existing plans display steps separately from cardio')
+
+const heartSnapshot = snapshotFor(
+  '6000 steps\nElevated cardio: 30 min, 5 days a week (150 min a week). Do this at home.\nHeart rate: no watch on file. Use the talk test.'
+)
+const heartSessions = heartSnapshot.items.filter((i) => i.type === 'cardio' && i.unit !== 'steps')
+assert.equal(heartSessions.length, 1)
+assert.ok(heartSessions[0] && heartSessions[0].type === 'cardio' && String(heartSessions[0].detail ?? '').includes('Heart rate'))
+pass('heart rate guidance stays on the cardio session')
 
 const noneSnapshot = snapshotFor(noneText)
 const noneElevated = noneSnapshot.items.find((i) => i.type === 'cardio' && i.unit === 'min')

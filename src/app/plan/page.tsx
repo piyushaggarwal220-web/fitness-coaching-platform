@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Dumbbell,
   Footprints,
+  Footprints as StepsIcon,
   Pill,
 } from 'lucide-react';
 import { PlanChangeRequestPanel } from '@/components/plan/PlanChangeRequestPanel';
@@ -25,6 +26,7 @@ import { isAutoDeliveryCoach } from '@/lib/coach-delivery-policy'
 import { usesHumanCoach } from '@/lib/coach-service'
 import { digitalPlanSections, isDigitalPlanSlug } from '@/lib/payments/plans'
 import { clientFacingDietPlanText } from '@/lib/ai/nutrition-macro-sync'
+import { splitStepsAndCardioPlan } from '@/lib/cardio-plan-display'
 import { classifyPlanText } from '@/lib/plan-body-kind';
 import { resolvePlanSectionsFromPlan } from '@/lib/plan-section-parser';
 import { authenticateClient } from '@/lib/onboarding';
@@ -35,7 +37,7 @@ import { ADDON_PROTOCOL_HREF, ADDON_PROTOCOL_PAGE_TITLE, ADDON_PROTOCOL_SUBTITLE
 
 const supabase = createClient();
 
-type PlanSection = 'diet' | 'workout' | 'supplements' | 'cardio' | 'notes';
+type PlanSection = 'diet' | 'workout' | 'supplements' | 'steps' | 'cardio' | 'notes';
 
 export default function ClientPlanPage() {
   const router = useRouter();
@@ -238,12 +240,20 @@ export default function ClientPlanPage() {
       alwaysShow: Boolean(isDigitalPlan && digitalSections === 'both'),
     },
     {
-      key: 'cardio' as const,
-      title: 'Cardio guidance',
-      icon: <Footprints size={20} />,
-      content: sections.cardio,
+      key: 'steps' as const,
+      title: 'Daily step target',
+      icon: <StepsIcon size={20} />,
+      content: splitStepsAndCardioPlan(sections.cardio).steps,
       emptyHint: isDigitalPlan ? '' : 'Your daily step target is being added.',
       alwaysShow: !isDigitalPlan || digitalSections === 'both',
+    },
+    {
+      key: 'cardio' as const,
+      title: 'Cardio target',
+      icon: <Footprints size={20} />,
+      content: splitStepsAndCardioPlan(sections.cardio).cardio,
+      emptyHint: isDigitalPlan ? '' : 'Your cardio target is being added.',
+      alwaysShow: Boolean(splitStepsAndCardioPlan(sections.cardio).cardio) && (!isDigitalPlan || digitalSections === 'both'),
     },
     {
       key: 'notes' as const,

@@ -112,14 +112,14 @@ export function PlanEditor({
         <textarea name="nutrition_plan" value={form.nutrition_plan} onChange={onChange} rows={8} style={styles.textarea} placeholder="Meals, macros, timing..." />
       </Field>
       <Field
-        label="Cardio plan"
+        label="Step target and cardio"
         action={
           canAiEdit ? (
             <AiEditSectionButton label="Modify with AI" onClick={() => setAiSection('cardio')} />
           ) : undefined
         }
       >
-        <textarea name="cardio_plan" value={form.cardio_plan} onChange={onChange} rows={3} style={styles.textarea} placeholder="8000 steps" />
+        <textarea name="cardio_plan" value={form.cardio_plan} onChange={onChange} rows={5} style={styles.textarea} placeholder="Daily step target: 8000 steps&#10;Elevated cardio: 30 min, 5 days a week" />
       </Field>
       <Field label="Supplement plan">
         <textarea name="supplement_plan" value={form.supplement_plan} onChange={onChange} rows={4} style={styles.textarea} placeholder="Supplements, dosage, timing..." />

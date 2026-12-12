@@ -23,7 +23,7 @@ import { DEFAULT_WARMUP_EXERCISES, withTrackingMeta } from './exercise-utils'
 import { withDerivedSleepHours } from './sleep-duration'
 
 /** Bump when parser output shape/names change so today's tracker rebuilds without a manual tap. */
-export const TRACKER_PARSER_VERSION = 23
+export const TRACKER_PARSER_VERSION = 24
 
 const CARDIO_MOVEMENT =
   /\b(walk|walking|jog|jogging|run|running|bike|bicycle|cycling|cycle|row|rowing|elliptical|stair|cardio|liss|hiit|incline)\b/i
@@ -1731,14 +1731,28 @@ function mergePhaseExercises(
   return { phases, exercises: phases.flatMap((p) => p.exercises) }
 }
 
+function isCardioGuidanceLine(line: string): boolean {
+  return /^(heart rate|after lifting|this walking target)\b/i.test(line)
+}
+
 function parseCardio(cardio: string): TrackerCardioItem[] {
   if (!cardio.trim()) return []
   const items: TrackerCardioItem[] = []
+  const guidance: string[] = []
   const lines = cardio.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean)
 
   for (const line of lines) {
+    if (isCardioGuidanceLine(line)) {
+      guidance.push(line)
+      continue
+    }
+
     const stepsMatch = line.match(/(\d[\d,]*)\s*steps/i) ?? line.match(/^(\d[\d,]{3,})$/)
-    if (stepsMatch) {
+    const isStepTarget =
+      Boolean(stepsMatch) &&
+      !/elevated cardio/i.test(line) &&
+      !/\bmin\b/i.test(line)
+    if (isStepTarget && stepsMatch) {
       items.push({
         id: 'cardio-steps',
         type: 'cardio',
@@ -1754,7 +1768,9 @@ function parseCardio(cardio: string): TrackerCardioItem[] {
     }
 
     const durationMatch = line.match(/(\d+)\s*min/i)
-    const activity = line.split(/[-:]/)[0]?.trim() || 'Cardio'
+    const activity = /^elevated cardio\b/i.test(line)
+      ? 'Elevated cardio'
+      : line.split(/[-:]/)[0]?.trim() || 'Cardio'
     items.push({
       id: `cardio-${slug(activity)}`,
       type: 'cardio',
@@ -1764,8 +1780,14 @@ function parseCardio(cardio: string): TrackerCardioItem[] {
       activity,
       target: durationMatch?.[1] ?? '30',
       unit: durationMatch ? 'min' : 'session',
+      detail: line,
       sortOrder: 40 + items.length,
     })
+  }
+
+  const session = items.find((item) => item.unit !== 'steps')
+  if (session && guidance.length > 0) {
+    session.detail = [session.detail, ...guidance].filter(Boolean).join('\n')
   }
 
   return items

@@ -1367,7 +1367,7 @@ Day 7 (Sunday): Active Recovery`,
 }
 
 {
-  assert('parser version rebuilds stored tracker days', TRACKER_PARSER_VERSION === 23)
+  assert('parser version rebuilds stored tracker days', TRACKER_PARSER_VERSION === 24)
   const liveDiet = `Day 3 (Wednesday)
 Breakfast, 10:00
 Have 60g oats.

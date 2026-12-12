@@ -157,7 +157,7 @@ export function buildModuleSummaries(day: DailyTrackerDay): TrackerModuleSummary
       href: '/tracker/cardio',
       subtitle:
         sections.cardio.length === 1
-          ? `${first.activity} · ${first.target} ${first.unit}`
+          ? `${first.activity} · ${first.target} ${first.unit} · separate from steps`
           : `${done} / ${sections.cardio.length} sessions`,
       progress: scores.cardio,
       available: true,

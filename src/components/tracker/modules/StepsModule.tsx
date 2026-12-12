@@ -36,6 +36,9 @@ export function StepsModule({ steps, completion, saving, onPatch }: Props) {
         <div style={{ fontSize: 15, color: colors.textMuted, marginTop: 6 }}>
           of {target.toLocaleString()} steps
         </div>
+        <div style={{ fontSize: 13, color: colors.textMuted, marginTop: 8, lineHeight: 1.45 }}>
+          This is your walking target. Cardio is a separate session.
+        </div>
       </div>
 
       <ProgressBar percent={percent} height={14} />

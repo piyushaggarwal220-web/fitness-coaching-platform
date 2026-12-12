@@ -43,8 +43,13 @@ export function CardioModule({ items, completion, onPatch }: Props) {
             </div>
             <div style={{ fontSize: 22, fontWeight: 800, marginTop: 6 }}>{item.activity}</div>
             <div style={{ fontSize: 14, color: colors.textMuted, marginTop: 4 }}>
-              Target {item.target} {unit}
+              Target {item.target} {unit}. Steps are tracked separately and do not complete this cardio.
             </div>
+            {item.detail ? (
+              <div style={{ fontSize: 14, color: colors.textSecondary, marginTop: 8, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+                {item.detail}
+              </div>
+            ) : null}
 
             <div style={{ margin: `${spacing[4]}px 0` }}>
               <ProgressBar percent={percent} height={10} />
