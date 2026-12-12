@@ -338,6 +338,9 @@ export async function processInitialPlanGeneration(jobId: string): Promise<void>
           validationResult: safe.code,
           success: false,
           knowledgeRefs,
+          renderedOutput: {
+            error: error instanceof Error ? error.message.slice(0, 800) : 'generation failed',
+          },
         })
         throw error
       }
@@ -356,17 +359,78 @@ export async function processInitialPlanGeneration(jobId: string): Promise<void>
 
     let dietResult: Awaited<ReturnType<typeof runSection>> | null = null
     let workoutResult: Awaited<ReturnType<typeof runSection>> | null = null
+    let reusedDiet: PlanFormData | null = null
+
+    const emptyDietForm = (): PlanFormData => ({
+      client_id: profile.id,
+      title: '',
+      phase: '',
+      workout_plan: '',
+      nutrition_plan: '',
+      cardio_plan: '',
+      supplement_plan: '',
+      coach_notes: '',
+    })
 
     if (needDiet) {
-      dietResult = await runSection('initial_diet')
+      let existingDiet = ''
+      if (job.draft_plan_id) {
+        const { data: draft } = await admin
+          .from('plans')
+          .select('nutrition_plan')
+          .eq('id', job.draft_plan_id)
+          .maybeSingle()
+        existingDiet = draft?.nutrition_plan?.trim() ?? ''
+      }
+      if (!existingDiet) {
+        const { data: latestDiet } = await admin
+          .from('plans')
+          .select('nutrition_plan')
+          .eq('client_id', profile.id)
+          .not('nutrition_plan', 'is', null)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        existingDiet = latestDiet?.nutrition_plan?.trim() ?? ''
+      }
+      if (existingDiet.length >= 200) {
+        reusedDiet = { ...emptyDietForm(), nutrition_plan: existingDiet, title: 'Diet Plan (Draft)' }
+      } else {
+        dietResult = await runSection('initial_diet')
+        const dietOnly = generatedDietFormData(dietResult.generatedPlan, profile.id)
+        const saved = await persistAiPlanDraft(admin, {
+          clientId: profile.id,
+          coachId: job.coach_id,
+          form: {
+            ...dietOnly,
+            workout_plan: '',
+            cardio_plan: '',
+            supplement_plan: '',
+            coach_notes: '',
+            title: 'Complete Coaching Plan (Draft)',
+          },
+          title: 'AI Draft · Partial (diet saved — workout pending)',
+        })
+        if (saved.data) {
+          await admin
+            .from('initial_plan_generation_jobs')
+            .update({
+              draft_plan_id: saved.data.id,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', job.id)
+            .eq('status', 'generating')
+          job.draft_plan_id = saved.data.id
+        }
+      }
     }
     if (needWorkout) {
       try {
         workoutResult = await runSection('initial_workout')
       } catch (workoutError) {
-        if (dietResult) {
-          // Keep the successful diet so a mid-pipeline failure does not discard LLM work.
-          const dietOnly = generatedDietFormData(dietResult.generatedPlan, profile.id)
+        const dietOnly = reusedDiet
+          ?? (dietResult ? generatedDietFormData(dietResult.generatedPlan, profile.id) : null)
+        if (dietOnly && !job.draft_plan_id) {
           const partial = await persistAiPlanDraft(admin, {
             clientId: profile.id,
             coachId: job.coach_id,
@@ -395,18 +459,11 @@ export async function processInitialPlanGeneration(jobId: string): Promise<void>
       }
     }
 
-    const diet = dietResult
-      ? generatedDietFormData(dietResult.generatedPlan, profile.id)
-      : {
-          client_id: profile.id,
-          title: '',
-          phase: '',
-          workout_plan: '',
-          nutrition_plan: '',
-          cardio_plan: '',
-          supplement_plan: '',
-          coach_notes: '',
-        }
+    const diet = reusedDiet
+      ? reusedDiet
+      : dietResult
+        ? generatedDietFormData(dietResult.generatedPlan, profile.id)
+        : emptyDietForm()
     const workout = workoutResult
       ? generatedWorkoutFormData(workoutResult.generatedPlan, profile.id)
       : { workout_plan: '' }
