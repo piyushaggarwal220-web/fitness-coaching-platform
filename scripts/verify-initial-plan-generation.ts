@@ -228,6 +228,24 @@ assert.equal(
   false,
   'fresh generating job must not be re-queued'
 )
+assert.equal(
+  canRecoverInitialGenerationJob({
+    status: 'failed',
+    started_at: null,
+    draft_plan_id: null,
+    attempt_count: 5,
+  }),
+  false,
+  'auto recovery stops after repeated attempts'
+)
+assert.equal(
+  canRecoverInitialGenerationJob(
+    { status: 'failed', started_at: null, draft_plan_id: null, attempt_count: 5 },
+    { ignoreAttemptCap: true }
+  ),
+  true,
+  'coach retry can still recover a capped job'
+)
 assert.deepEqual(AI_DRAFT_DELIVERY_STATE, { active: false, delivered_at: null })
 assert.equal(
   hasAuthoritativeOnboardingCompletion({

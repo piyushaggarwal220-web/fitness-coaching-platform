@@ -101,7 +101,10 @@ export async function POST(_request: Request, context: RouteContext) {
     })
   }
 
-  if (result.deduplicated && canRecoverInitialGenerationJob(job as InitialPlanGenerationJob)) {
+  if (
+    result.deduplicated &&
+    canRecoverInitialGenerationJob(job as InitialPlanGenerationJob, { ignoreAttemptCap: true })
+  ) {
     const retried = await retryInitialPlanGeneration(admin, job as InitialPlanGenerationJob)
     if (retried) job = retried
   }

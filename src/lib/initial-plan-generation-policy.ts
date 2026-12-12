@@ -5,6 +5,8 @@ import type { OnboardingProfile } from '@/types/database'
 export type InitialPlanGenerationStatus = 'queued' | 'generating' | 'ready' | 'failed'
 export const INITIAL_GENERATION_CLAIM_STATUS: InitialPlanGenerationStatus = 'queued'
 export const STALE_GENERATION_MS = 10 * 60 * 1000
+/** Auto recovery stops after this many attempts so a stuck job cannot regenerate every 15 minutes. */
+export const MAX_AUTO_INITIAL_GENERATION_ATTEMPTS = 5
 
 export function shouldStartInitialGeneration(status: InitialPlanGenerationStatus): boolean {
   return status === INITIAL_GENERATION_CLAIM_STATUS
@@ -34,11 +36,21 @@ export function isReadyJobWithoutDraft(job: {
 }
 
 /** Single rule for every caller that may re-queue an existing generation job. */
-export function canRecoverInitialGenerationJob(job: {
-  status: InitialPlanGenerationStatus
-  started_at?: string | null
-  draft_plan_id?: string | null
-}): boolean {
+export function canRecoverInitialGenerationJob(
+  job: {
+    status: InitialPlanGenerationStatus
+    started_at?: string | null
+    draft_plan_id?: string | null
+    attempt_count?: number | null
+  },
+  options?: { ignoreAttemptCap?: boolean }
+): boolean {
+  if (
+    !options?.ignoreAttemptCap &&
+    (job.attempt_count ?? 0) >= MAX_AUTO_INITIAL_GENERATION_ATTEMPTS
+  ) {
+    return false
+  }
   return canRetryInitialGeneration(job.status, job.started_at) || isReadyJobWithoutDraft(job)
 }
 
