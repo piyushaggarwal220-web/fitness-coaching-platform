@@ -273,7 +273,10 @@ export function assessWorkoutStructure(
     const names = new Set(day.exercises.map((exercise) => exercise.name))
     const shared = other.exercises.map((exercise) => exercise.name).filter((name) => names.has(name))
     const unique = [...new Set(shared)]
-    if (unique.length >= 2) {
+    // Home beginners reuse a few bodyweight staples. Four shared lifts means
+    // the same session was copied onto the next day.
+    const repeatLimit = environment === 'home' ? 4 : 2
+    if (unique.length >= repeatLimit) {
       errors.push(
         `${day.weekday} and ${other.weekday} repeat ${unique.slice(0, 3).join(', ')}. Do not put the same working lifts on back-to-back days.`
       )

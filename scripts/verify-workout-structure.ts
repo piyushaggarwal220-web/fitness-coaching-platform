@@ -20,6 +20,26 @@ Back Squat: 3 sets x 8 reps
 `
 const brokenNotes = assessWorkoutStructure(broken)
 assert.ok(brokenNotes.some((line) => /back-to-back/i.test(line)), brokenNotes.join(' | '))
+
+const homeSharedPair = `
+Day 1 (Monday): Upper
+Main Workout:
+Knee Push Up: 3 sets x 8 reps
+Incline Push Up: 3 sets x 8 reps
+Biceps Curl: 3 sets x 12 reps
+Plank: 3 sets x 30 sec
+Day 2 (Tuesday): Upper
+Main Workout:
+Incline Push Up: 3 sets x 8 reps
+Biceps Curl: 3 sets x 12 reps
+Shoulder Tap: 3 sets x 10 reps
+Plank: 3 sets x 20 sec
+`
+assert.equal(
+  assessWorkoutStructure(homeSharedPair, '', null, 'home').some((line) => /back-to-back/i.test(line)),
+  false
+)
+assert.ok(assessWorkoutStructure(homeSharedPair).some((line) => /back-to-back/i.test(line)))
 assert.equal(failedWorkoutRewriteCanKeepCurrent(brokenNotes.join(' ')), true)
 assert.equal(
   failedWorkoutRewriteCanKeepCurrent('monday is a pull day and lists Bench Press'),
