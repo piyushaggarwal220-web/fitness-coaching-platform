@@ -64,6 +64,7 @@ import {
   WORKOUT_VOLUME_PROMPT_RULES,
 } from '@/lib/ai/plan-quality-rules'
 import {
+  collapseDuplicateWorkoutWeekdays,
   workoutViolatesAvailableDays,
   workoutWithholdsTraining,
 } from '@/lib/ai/medical-plan-constraints'
@@ -219,7 +220,7 @@ const PLAN_OUTPUT_INSTRUCTIONS = [
   'The JSON must match this exact top-level structure:',
   PLAN_JSON_SCHEMA,
   '- workout_plan.overview must be a non-empty string.',
-  '- workout_plan.days must be an array of training day objects.',
+  '- workout_plan.days must be an array. Use [] when the full week is already written in overview. Do not repeat the week there.',
   '- nutrition_plan macros must be positive numbers appropriate for the client.',
   '- nutrition_plan.meals must be an array of meal objects.',
   '- cardio_plan.sessions must be an array.',
@@ -318,7 +319,8 @@ const LIBRARY_WORKOUT_OUTPUT_INSTRUCTIONS = [
   '- For timed work use "Exercise: N sets x M sec" or "Exercise: M min".',
   DAY_HEADER_PROMPT_RULES,
   '- Example training header: "Day 1 (Monday): Push" or "Day 2 (Tuesday): Legs". Label rest days "Day 3 (Wednesday): Rest". Do not put Power, Hypertrophy, or Density in the day title.',
-  '- Prefer also filling workout_plan.days with one object per day (day, focus, exercises) using the same Day N (Weekday) labels.',
+  '- Write each weekday once. Day 1 (Monday) through Day 7 (Sunday) appear one time each in workout_plan.overview. Do not paste a second copy of the week.',
+  '- Set workout_plan.days to []. The client-facing week lives only in workout_plan.overview. Do not repeat those days in the days array.',
   '- Never write "Welcome to week N", "Week N", or any coaching week number in the workout the client reads.',
   '- Main body is strength / resistance training. You MAY weave a one-line daily step target and a short sleep note. Never add Cardio, Conditioning, or Supplements section headers, and do not write a full cardio or supplement program here (those are generated separately).',
   '- Every training day must list every exercise with sets x reps (or duration) in full under that day header — one exercise per line.',
@@ -430,6 +432,10 @@ function isArray(value: unknown): value is unknown[] {
 }
 
 function workoutProse(plan: { workout_plan: { overview: string; days: unknown[] } }): string {
+  const overview = plan.workout_plan.overview ?? ''
+  // The week is supposed to live only in overview. If the model also fills days,
+  // counting both rejects a correct 5-day week as 10 training days.
+  if (/(?:day\s*\d+\s*\(|\bmain workout\s*:)/i.test(overview)) return overview
   const days = plan.workout_plan.days
     .map((day) => {
       if (typeof day === 'string') return day
@@ -1029,7 +1035,14 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       providerMode !== 'mock' &&
       (validationMode === 'workout_focus' || validationMode === 'full')
     ) {
-      const prose = workoutProse(plan)
+      const rawProse = workoutProse(plan)
+      const prose = collapseDuplicateWorkoutWeekdays(rawProse)
+      if (prose !== rawProse) {
+        plan = {
+          ...plan,
+          workout_plan: { overview: prose, days: [] },
+        }
+      }
       if (
         input.actionId === 'initial_workout' ||
         input.actionId === 'review_update_workout' ||

@@ -4,6 +4,7 @@ import {
   canRetryInitialGeneration,
   draftHasRequiredCoreSections,
   INITIAL_GENERATION_CLAIM_STATUS,
+  shouldDeliverExistingInitialDraft,
   shouldStartInitialGeneration,
   validateAuthoritativeOnboarding,
 } from '../src/lib/initial-plan-generation-policy'
@@ -296,6 +297,44 @@ assert.equal(
   }),
   false,
   'digital complete still needs both sections'
+)
+
+const staleStart = new Date(Date.now() - 11 * 60 * 1000).toISOString()
+assert.equal(
+  shouldDeliverExistingInitialDraft({
+    status: 'generating',
+    startedAt: staleStart,
+    hasDeliverableCore: true,
+    now: Date.now(),
+  }),
+  true,
+  'a stale job with diet and workout must be delivered even after the attempt cap'
+)
+assert.equal(
+  shouldDeliverExistingInitialDraft({
+    status: 'generating',
+    startedAt: new Date().toISOString(),
+    hasDeliverableCore: true,
+  }),
+  false,
+  'a job that is still running must not be delivered out from under itself'
+)
+assert.equal(
+  shouldDeliverExistingInitialDraft({
+    status: 'failed',
+    startedAt: null,
+    hasDeliverableCore: true,
+  }),
+  true
+)
+assert.equal(
+  shouldDeliverExistingInitialDraft({
+    status: 'generating',
+    startedAt: staleStart,
+    hasDeliverableCore: false,
+  }),
+  false,
+  'diet-only coaching drafts stay undelivered'
 )
 
 console.log('✓ incomplete onboarding and required photos are gated while female photos remain optional')

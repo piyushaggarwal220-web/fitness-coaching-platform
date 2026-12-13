@@ -4,10 +4,12 @@
  * Run: npx tsx scripts/verify-initial-workout-recovery.ts
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { buildFallbackInitialWorkout, fallbackTrainingDays } from '../src/lib/ai/fallback-initial-workout'
 import { validateGeneratedPlan } from '../src/lib/ai/generate-plan'
 import { assessWorkoutStructure, isCommonYouTubeExercise } from '../src/lib/ai/workout-structure'
-import { workoutViolatesAvailableDays } from '../src/lib/ai/medical-plan-constraints'
+import { collapseDuplicateWorkoutWeekdays, workoutViolatesAvailableDays } from '../src/lib/ai/medical-plan-constraints'
 import { canRecoverInitialGenerationJob, MAX_AUTO_INITIAL_GENERATION_ATTEMPTS } from '../src/lib/initial-plan-generation-policy'
 import type { OnboardingProfile } from '../src/types/database'
 
@@ -96,6 +98,60 @@ const gymWorkout = buildFallbackInitialWorkout(gymProfile)
 assert.doesNotMatch(gymWorkout, /Goblet Squat|Split Squat|Lunge/)
 assert.equal(workoutViolatesAvailableDays(gymWorkout, ['monday', 'wednesday', 'friday']), null)
 assert.match(gymWorkout, /Hip Thrust/)
+
+const doubledWeek = `
+Day 1 (Monday): Rest
+Rest day.
+Day 2 (Tuesday): Upper
+Main Workout:
+Push Up: 3 sets x 8 reps
+Day 3 (Wednesday): Lower
+Main Workout:
+Squat: 3 sets x 8 reps
+Day 4 (Thursday): Upper
+Main Workout:
+Row: 3 sets x 8 reps
+Day 5 (Friday): Lower
+Main Workout:
+Lunge: 3 sets x 8 reps
+Day 6 (Saturday): Upper
+Main Workout:
+Press: 3 sets x 8 reps
+Day 7 (Sunday): Rest
+Rest day.
+Day 1 (Monday): Rest
+Day 2 (Tuesday): Upper
+Main Workout:
+Push Up: 3 sets x 8 reps
+Day 3 (Wednesday): Lower
+Main Workout:
+Squat: 3 sets x 8 reps
+Day 4 (Thursday): Upper
+Main Workout:
+Row: 3 sets x 8 reps
+Day 5 (Friday): Lower
+Main Workout:
+Lunge: 3 sets x 8 reps
+Day 6 (Saturday): Upper
+Main Workout:
+Press: 3 sets x 8 reps
+Day 7 (Sunday): Rest
+`
+const collapsed = collapseDuplicateWorkoutWeekdays(doubledWeek)
+assert.equal(
+  workoutViolatesAvailableDays(doubledWeek, ['tuesday', 'wednesday', 'thursday', 'friday', 'saturday']),
+  'Expected 5 training days (tuesday, wednesday, thursday, friday, saturday), found 10.'
+)
+assert.equal(
+  workoutViolatesAvailableDays(collapsed, ['tuesday', 'wednesday', 'thursday', 'friday', 'saturday']),
+  null
+)
+assert.equal((collapsed.match(/^Day\s+\d+/gim) ?? []).length, 7)
+
+const workoutPrompt = readFileSync(join(process.cwd(), 'src/lib/ai/generate-plan.ts'), 'utf8')
+assert.doesNotMatch(workoutPrompt, /Prefer also filling workout_plan\.days/)
+assert.match(workoutPrompt, /Set workout_plan\.days to \[\]\. The client-facing week lives only in workout_plan\.overview/)
+assert.match(workoutPrompt, /Write each weekday once/)
 
 assert.equal(MAX_AUTO_INITIAL_GENERATION_ATTEMPTS, 5)
 assert.equal(

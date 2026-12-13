@@ -1,4 +1,5 @@
 import { after, NextResponse } from 'next/server'
+import { finishStaleDeliverableInitialJobs } from '@/lib/initial-plan-generation'
 import { releaseDueInitialPlans } from '@/lib/initial-plan-release'
 import { processPiyushPendingInitialPlans, runPiyushInitialPlanForClient } from '@/lib/piyush-initial-plan-auto'
 import { processAutoCoachWorkQueues } from '@/lib/piyush-work-queue-auto'
@@ -51,6 +52,14 @@ async function handle(request: Request) {
   const ignoreDelay = url.searchParams.get('ignoreDelay') === '1'
 
   const admin = createAdminClient()
+  const finishedStuck = await finishStaleDeliverableInitialJobs(admin).catch((err) => {
+    console.error(
+      '[cron/piyush-initial-plans] saved-draft delivery failed:',
+      err instanceof Error ? err.message : err
+    )
+    return 0
+  })
+
   const released = await releaseDueInitialPlans(admin).catch((err) => {
     console.error(
       '[cron/piyush-initial-plans] held plan release failed:',
@@ -62,7 +71,7 @@ async function handle(request: Request) {
   if (clientId) {
     if (sync) {
       const result = await runPiyushInitialPlanForClient(admin, clientId)
-      return NextResponse.json({ ok: true, sync: true, released, results: [result] })
+      return NextResponse.json({ ok: true, sync: true, released, finishedStuck, results: [result] })
     }
 
     const prepared = await runPiyushInitialPlanForClient(admin, clientId, {
@@ -85,7 +94,7 @@ async function handle(request: Request) {
         )
       }
     }
-    return NextResponse.json({ ok: true, sync: false, released, results: [prepared] })
+    return NextResponse.json({ ok: true, sync: false, released, finishedStuck, results: [prepared] })
   }
 
   const queue = skipQueue
@@ -103,6 +112,7 @@ async function handle(request: Request) {
       ok: true,
       sync: true,
       released,
+      finishedStuck,
       processed: results.length,
       results,
       queue,
@@ -136,6 +146,7 @@ async function handle(request: Request) {
     ok: true,
     sync: false,
     released,
+    finishedStuck,
     processed: prepared.length,
     results: prepared,
     queue,

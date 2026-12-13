@@ -54,6 +54,24 @@ export function canRecoverInitialGenerationJob(
   return canRetryInitialGeneration(job.status, job.started_at) || isReadyJobWithoutDraft(job)
 }
 
+/**
+ * A run that already saved the required sections must be delivered.
+ * The attempt cap stops another paid generation. It must not leave the
+ * client unpublished, and it must not keep that job at the front of the queue.
+ * A generating job younger than the stale window is still in flight.
+ */
+export function shouldDeliverExistingInitialDraft(input: {
+  status: InitialPlanGenerationStatus
+  startedAt?: string | null
+  hasDeliverableCore: boolean
+  now?: number
+}): boolean {
+  if (!input.hasDeliverableCore) return false
+  if (input.status === 'failed') return true
+  if (input.status !== 'generating') return false
+  return canRetryInitialGeneration(input.status, input.startedAt, input.now)
+}
+
 export function validatePersistedOnboardingAnswers(
   profile: OnboardingProfile,
   options?: { termsAccepted?: boolean; requireCoach?: boolean }

@@ -479,6 +479,7 @@ export async function updateAiPlanDraft(
     updated_at: new Date().toISOString(),
   }
   if (title?.trim()) patch.title = title.trim()
+  else if (typeof form.title === 'string' && form.title.trim()) patch.title = form.title.trim()
   if (form.phase !== undefined) patch.phase = form.phase.trim() || null
   if (form.workout_plan !== undefined) patch.workout_plan = form.workout_plan.trim() || null
   if (form.nutrition_plan !== undefined) patch.nutrition_plan = form.nutrition_plan.trim() || null

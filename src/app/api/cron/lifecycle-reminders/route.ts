@@ -3,6 +3,7 @@ import { issuePurchaseClaimToken } from '@/lib/payments/fulfillment'
 import {
   backfillMissingInitialPlanJobs,
   canRecoverInitialGenerationJob,
+  finishStaleDeliverableInitialJobs,
   processInitialPlanGeneration,
   retryInitialPlanGeneration,
   shouldStartInitialGeneration,
@@ -47,6 +48,13 @@ function reminderStage(createdAt: string, now: number): string | null {
 }
 
 async function scheduleInitialPlanRecovery(admin: SupabaseClient): Promise<number> {
+  await finishStaleDeliverableInitialJobs(admin).catch((err) => {
+    console.error(
+      '[cron/lifecycle-reminders] saved-draft delivery failed:',
+      err instanceof Error ? err.message : err
+    )
+  })
+
   const { data, error } = await admin
     .from('initial_plan_generation_jobs')
     .select('*')

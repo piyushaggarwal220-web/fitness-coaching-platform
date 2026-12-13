@@ -13,6 +13,7 @@ import {
   draftHasRequiredCoreSections,
   INITIAL_GENERATION_CLAIM_STATUS,
   isReadyJobWithoutDraft,
+  shouldDeliverExistingInitialDraft,
   shouldStartInitialGeneration,
   STALE_GENERATION_MS,
   validateAuthoritativeOnboarding,
@@ -47,6 +48,7 @@ export {
   draftHasRequiredCoreSections,
   INITIAL_GENERATION_CLAIM_STATUS,
   isReadyJobWithoutDraft,
+  shouldDeliverExistingInitialDraft,
   shouldStartInitialGeneration,
   STALE_GENERATION_MS,
   validateAuthoritativeOnboarding,
@@ -878,6 +880,144 @@ export async function processInitialPlanGeneration(jobId: string): Promise<void>
       })
     }
   }
+}
+
+async function markInitialJobReady(
+  admin: SupabaseClient,
+  jobId: string,
+  draftPlanId: string
+): Promise<boolean> {
+  const now = new Date().toISOString()
+  const { data } = await admin
+    .from('initial_plan_generation_jobs')
+    .update({
+      status: 'ready',
+      draft_plan_id: draftPlanId,
+      completed_at: now,
+      failed_at: null,
+      error_code: null,
+      error_message: null,
+      updated_at: now,
+    })
+    .eq('id', jobId)
+    .in('status', ['generating', 'failed'])
+    .select('id')
+    .maybeSingle()
+  return Boolean(data)
+}
+
+/**
+ * Publish a draft that already has the required sections.
+ * Used when generation saved the plan and then died before delivery,
+ * including after the auto-retry cap.
+ */
+export async function deliverSavedInitialDraftIfPending(
+  admin: SupabaseClient,
+  job: InitialPlanGenerationJob,
+  profile: Pick<OnboardingProfile, 'id' | 'created_at' | 'coach_id'>
+): Promise<{
+  handled: boolean
+  error: string | null
+  heldForWindow?: boolean
+  heldForReview?: boolean
+}> {
+  if (!job.draft_plan_id) return { handled: false, error: null }
+  if (job.status !== 'generating' && job.status !== 'failed') return { handled: false, error: null }
+
+  const { data: draft } = await admin
+    .from('plans')
+    .select('id, nutrition_plan, workout_plan, active, delivered_at')
+    .eq('id', job.draft_plan_id)
+    .maybeSingle()
+  if (!draft) return { handled: false, error: null }
+
+  const digitalSections =
+    job.product_kind === 'digital' ? await clientLatestDigitalSections(admin, job.client_id) : null
+  const hasCore = draftHasRequiredCoreSections({
+    nutritionPlan: draft.nutrition_plan,
+    workoutPlan: draft.workout_plan,
+    digitalSections,
+  })
+  if (
+    !shouldDeliverExistingInitialDraft({
+      status: job.status,
+      startedAt: job.started_at,
+      hasDeliverableCore: hasCore,
+    })
+  ) {
+    return { handled: false, error: null }
+  }
+
+  if (draft.delivered_at && draft.active) {
+    await markInitialJobReady(admin, job.id, job.draft_plan_id)
+    return { handled: true, error: null }
+  }
+
+  const marked = await markInitialJobReady(admin, job.id, job.draft_plan_id)
+  if (!marked) return { handled: false, error: null }
+
+  if (job.product_kind === 'digital') {
+    const planSlug = job.plan_slug ?? (await latestPurchasePlanSlug(admin, job.client_id))
+    const delivered = await autoDeliverDigitalPlan(admin, {
+      clientId: profile.id,
+      coachId: job.coach_id,
+      planId: job.draft_plan_id,
+      planSlug,
+    })
+    return {
+      handled: true,
+      error: delivered.error,
+      heldForWindow: delivered.heldForWindow,
+    }
+  }
+
+  const delivered = await deliverPiyushInitialPlan(admin, {
+    clientId: profile.id,
+    coachId: profile.coach_id ?? job.coach_id,
+    planId: job.draft_plan_id,
+    createdAt: profile.created_at,
+  })
+  return {
+    handled: true,
+    error: delivered.error,
+    heldForWindow: delivered.heldForWindow,
+    heldForReview: delivered.heldForReview,
+  }
+}
+
+/** Deliver every stale job that already has a usable draft. Does not start new AI work. */
+export async function finishStaleDeliverableInitialJobs(
+  admin: SupabaseClient,
+  limit = 8
+): Promise<number> {
+  const { data, error } = await admin
+    .from('initial_plan_generation_jobs')
+    .select('*')
+    .in('status', ['generating', 'failed'])
+    .not('draft_plan_id', 'is', null)
+    .order('started_at', { ascending: true, nullsFirst: true })
+    .limit(40)
+  if (error || !data?.length) return 0
+
+  let finished = 0
+  for (const row of data as InitialPlanGenerationJob[]) {
+    if (finished >= limit) break
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('id, created_at, coach_id, plan_delivered, email, name')
+      .eq('id', row.client_id)
+      .maybeSingle()
+    if (!profile || profile.plan_delivered) continue
+    if (String(profile.email ?? '').includes('@lurvox.test') || String(profile.email ?? '').includes('@trial.test.local')) {
+      continue
+    }
+    if (!shouldAutoJourneyAndDeliverInitialPlan(profile.coach_id, profile.created_at) && row.product_kind !== 'digital') {
+      continue
+    }
+    const result = await deliverSavedInitialDraftIfPending(admin, row, profile)
+    if (result.handled && !result.error) finished += 1
+  }
+  return finished
 }
 
 export async function retryInitialPlanGeneration(

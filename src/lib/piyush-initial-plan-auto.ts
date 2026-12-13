@@ -11,6 +11,7 @@ import { queryInBatches } from '@/lib/supabase/chunked-in'
 import {
   canRecoverInitialGenerationJob,
   canRetryInitialGeneration,
+  deliverSavedInitialDraftIfPending,
   enqueueInitialPlanGeneration,
   processInitialPlanGeneration,
   retryInitialPlanGeneration,
@@ -330,6 +331,24 @@ export async function runPiyushInitialPlanForClient(
     }
   }
 
+  if (job && (job.status === 'generating' || job.status === 'failed')) {
+    const saved = await deliverSavedInitialDraftIfPending(admin, job, {
+      id: clientId,
+      created_at: typed.created_at,
+      coach_id: coachId,
+    })
+    if (saved.handled) {
+      const outcome = initialDeliveryStatus(saved, 'delivered saved draft after generation stopped')
+      return {
+        clientId,
+        name,
+        status: outcome.status,
+        detail: outcome.detail,
+        planId: job.draft_plan_id ?? undefined,
+      }
+    }
+  }
+
   if (job?.status === 'ready' && job.draft_plan_id) {
     const delivered = await deliverPiyushInitialPlan(admin, {
       clientId,
@@ -609,11 +628,16 @@ export async function processPiyushPendingInitialPlans(
   limit = 3,
   options?: { processInBackground?: boolean }
 ): Promise<PiyushInitialPlanResult[]> {
-  const clients = await listPiyushPendingInitialPlanClients(admin, limit)
+  // Over-fetch so a fresh in-flight job at the front cannot starve everyone behind it.
+  const clients = await listPiyushPendingInitialPlanClients(admin, Math.max(limit * 8, 24))
   const results: PiyushInitialPlanResult[] = []
+  let progressed = 0
   for (const client of clients) {
+    if (progressed >= limit) break
     const result = await runPiyushInitialPlanForClient(admin, client.id, options)
     results.push(result)
+    const stillRunning = result.status === 'generating' && /already generating/i.test(result.detail)
+    if (!stillRunning) progressed += 1
   }
   return results
 }

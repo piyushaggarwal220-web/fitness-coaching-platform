@@ -238,6 +238,37 @@ export function listWorkoutTrainingWeekdays(workoutText: string | null | undefin
 }
 
 /**
+ * Models sometimes paste the week twice (overview plus the same days again).
+ * That counts as 10 training days and the whole plan is rejected.
+ * Keep the first block for each weekday and drop the repeat.
+ */
+export function collapseDuplicateWorkoutWeekdays(workoutText: string | null | undefined): string {
+  const text = workoutText ?? ''
+  if (!/^Day\s+\d+\s*\(/im.test(text)) return text
+  const chunks = text.split(/(?=^Day\s+\d+\s*\([^)\n]+\))/gim)
+  const seen = new Set<string>()
+  const kept: string[] = []
+  let dropped = false
+  for (const chunk of chunks) {
+    const match = chunk.match(/^Day\s+\d+\s*\(([^)\n]+)\)/i)
+    if (!match) {
+      kept.push(chunk)
+      continue
+    }
+    const weekday = normalizeWeekday(match[1] ?? '')
+    if (!weekday || seen.has(weekday)) {
+      if (weekday) dropped = true
+      if (!weekday) kept.push(chunk)
+      continue
+    }
+    seen.add(weekday)
+    kept.push(chunk)
+  }
+  if (!dropped) return text
+  return kept.join('').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+/**
  * True when the workout trains on a weekday the client did not select,
  * or skips a selected weekday / wrong day count.
  */
