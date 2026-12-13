@@ -16,7 +16,6 @@ import { inferFitnessGoal } from '@/lib/ai/goal-inference'
 import { invalidateForEvent } from '@/lib/ai/prompt-cache'
 import { evaluateComplexityInputs } from '@/lib/complexity/input-guards'
 import { parseHeightCm, validateHeightCm } from '@/lib/height'
-import { parseCardioTier } from '@/lib/ai/cardio-tiers'
 import {
   ALL_PLAN_GOAL_OPTIONS,
   deriveCoachingCategory,
@@ -1432,10 +1431,8 @@ export function buildOnboardingData(
           : null,
       durationMinutes: form.workout_duration || null,
       preferredTime: form.preferred_workout_time || null,
-      // Home-only clients are not asked; default to plenty so plans + dashboard stay unblocked.
-      cardioTime:
-        form.cardio_time ||
-        (form.training_location === 'home' ? 'plenty' : null),
+      // Cardio time is not asked. Every plan uses the compulsory 150 min weekly floor.
+      cardioTime: form.cardio_time || 'plenty',
       cardioModes: form.cardio_modes.length > 0 ? form.cardio_modes : null,
       inclineWalkAfterGym: form.incline_walk_after_gym || null,
       hasSmartwatch: form.has_smartwatch || null,
@@ -1836,9 +1833,6 @@ export function validateOnboardingStep(
       }
       if (!data.workout_duration) return 'Please select workout duration.'
       if (!data.preferred_workout_time) return 'Please select preferred workout time.'
-      if (trainsAtGym(data.training_location) && !parseCardioTier(data.cardio_time)) {
-        return 'Please say whether you have 30 minutes for cardio after the gym.'
-      }
       if (!data.has_smartwatch) {
         return 'Please say whether you have a smartwatch or heart-rate monitor.'
       }
@@ -2132,10 +2126,8 @@ export function buildReviewSections(
         { label: 'Duration', value: getOnboardingLabel('workout_duration', form.workout_duration) },
         { label: 'Preferred time', value: getOnboardingLabel('preferred_workout_time', form.preferred_workout_time) },
         {
-          label: trainsAtGym(form.training_location) ? 'Cardio after gym' : 'Cardio plan',
-          value: trainsAtGym(form.training_location)
-            ? getOnboardingLabel('cardio_time', form.cardio_time) || 'Not set'
-            : 'Home cardio (30 min, 5 days a week)',
+          label: 'Cardio plan',
+          value: 'Required: at least 150 min a week',
         },
         {
           label: 'Smartwatch / HR monitor',

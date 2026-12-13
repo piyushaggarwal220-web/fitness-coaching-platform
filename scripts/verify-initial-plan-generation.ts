@@ -87,10 +87,7 @@ assert.match(
   String(validateOnboardingStep(8, { ...form, training_available_days: ['monday'] })),
   /exactly 4 days/i
 )
-assert.match(
-  String(validateOnboardingStep(8, { ...form, cardio_time: '' })),
-  /extra cardio/i
-)
+assert.equal(validateOnboardingStep(8, { ...form, cardio_time: '' }), null)
 assert.equal(validateOnboardingStep(8, form), null)
 
 assert.equal(

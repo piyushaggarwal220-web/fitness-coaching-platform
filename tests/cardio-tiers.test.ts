@@ -4,9 +4,12 @@ import {
   applyCardioTierToText,
   buildCardioPlanText,
   CARDIO_WEEKLY_MINUTES,
+  ensureElevatedHeartRateCardio,
+  hasElevatedHeartRateCardio,
   hasLowerLimbJointLimit,
   type CardioTier,
 } from '@/lib/ai/cardio-tiers'
+import { getNewClientStatus } from '@/lib/new-client-status'
 import { applyLifestyleGuidance } from '@/lib/lifestyle-guidance'
 
 const HIGH_IMPACT = /jog|jump|high knees|skipping|step ups|sprint|run\b|stair/i
@@ -101,7 +104,8 @@ describe('publish keeps coach edits to the elevated cardio line', () => {
   it('keeps existing cardio text for a tier client with the steps line in place', () => {
     const coachText = '8000 steps\nElevated cardio: 30 min, 5 days a week (150 min a week). Coach chose brisk walks.'
     const next = applyLifestyleGuidance({ cardio_plan: coachText }, tierSource('limited', null))
-    assert.equal(next.cardio_plan, coachText)
+    assert.match(next.cardio_plan, /Coach chose brisk walks/)
+    assert.match(next.cardio_plan, /Heart rate:/)
     assert.equal(next.addedSteps, false)
   })
 
@@ -146,5 +150,92 @@ describe('publish keeps coach edits to the elevated cardio line', () => {
     assert.match(next.coach_notes, /Sleep:/)
     assert.match(next.coach_notes, /Water:/)
     assert.equal(next.addedSleepWater, true)
+  })
+
+  it('adds elevated heart rate cardio to a steps-only plan', () => {
+    const next = ensureElevatedHeartRateCardio(tierSource('plenty', null), '8000 steps')
+    assert.equal(hasElevatedHeartRateCardio('8000 steps'), false)
+    assert.equal(hasElevatedHeartRateCardio(next), true)
+    assert.match(next, /8000 steps/)
+    assert.match(next, FLOOR)
+    assert.match(next, /Heart rate:/)
+  })
+
+  it('keeps a plan that already has elevated heart rate cardio', () => {
+    const current =
+      '8000 steps\nElevated cardio: 30 min, 5 days a week (150 min a week). Coach chose brisk walks.\nHeart rate: no watch on file. Use the talk test.'
+    assert.equal(ensureElevatedHeartRateCardio(tierSource('plenty', null), current), current)
+    const shortWeek =
+      '8000 steps\nElevated cardio: 10 min, 2 days a week.\nHeart rate: no watch on file. Use the talk test.'
+    const raised = ensureElevatedHeartRateCardio(tierSource('plenty', null), shortWeek)
+    assert.match(raised, /150 min a week/)
+    assert.match(raised, /required/i)
+  })
+
+  it('adds only the heart-rate line when the 150 minute session is already written', () => {
+    const current = '8000 steps\nElevated cardio: 30 min, 5 days a week (150 min a week). Coach chose brisk walks.'
+    const next = ensureElevatedHeartRateCardio(tierSource('plenty', null), current)
+    assert.match(next, /Coach chose brisk walks/)
+    assert.match(next, /Heart rate:/)
+    assert.equal(next.startsWith(current), true)
+  })
+})
+
+describe('new client status', () => {
+  it('tells a new client to open the plan that is ready', () => {
+    const status = getNewClientStatus({
+      onboardingComplete: true,
+      planDelivered: true,
+      hasActivePlan: true,
+      dietOpened: false,
+      workoutOpened: false,
+      instantDelivery: true,
+      weeklyCheckinSubmitted: false,
+      weeklyPlanDeliveredAfterCheckin: false,
+    })
+    assert.equal(status.happeningNow, 'Your plan is ready in My Plan.')
+    assert.match(status.nextAction, /Open both the diet and the workout/)
+    assert.equal(status.actionHref, '/plan')
+    assert.equal(status.showChecklist, true)
+    assert.ok(status.steps.some((step) => step.label === 'Finish the assessment'))
+    assert.equal(status.summary.some((line) => line.startsWith('Next:')), false)
+  })
+
+  it('hides the first-week checklist after week 1 even when no weekly check-in is stored', () => {
+    const status = getNewClientStatus({
+      onboardingComplete: true,
+      planDelivered: true,
+      hasActivePlan: true,
+      dietOpened: true,
+      workoutOpened: true,
+      instantDelivery: true,
+      weeklyCheckinSubmitted: false,
+      weeklyPlanDeliveredAfterCheckin: false,
+      dueCheckinType: 'mid_week',
+      coachingWeek: 14,
+      planTitle: 'Week 1 fat loss',
+    })
+    assert.equal(status.showChecklist, false)
+    assert.equal(status.steps.length, 0)
+    assert.equal(status.summary.some((line) => /open now/.test(line)), false)
+  })
+
+  it('keeps a summary after the first weekly check-in plan is delivered', () => {
+    const status = getNewClientStatus({
+      onboardingComplete: true,
+      planDelivered: true,
+      hasActivePlan: true,
+      dietOpened: true,
+      workoutOpened: true,
+      instantDelivery: true,
+      weeklyCheckinSubmitted: true,
+      weeklyPlanDeliveredAfterCheckin: true,
+      planTitle: 'Week 4 Updated Plan',
+    })
+    assert.match(status.happeningNow, /current plan is active/)
+    assert.match(status.nextAction, /required cardio/)
+    assert.ok(status.summary.some((line) => /150 minutes/.test(line)))
+    assert.equal(status.showChecklist, false)
+    assert.equal(status.steps.length, 0)
   })
 })

@@ -1285,6 +1285,19 @@ button.lx3-offer { width: 100%; }
   outline-offset: 1px;
 }
 
+.lx3-store .lx3-talk-instagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  border-radius: 14px;
+  background: var(--yellow);
+  color: #111;
+  font-size: 16px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
 .lx3-store .lx3-talk button {
   min-height: 52px;
   border: 0;

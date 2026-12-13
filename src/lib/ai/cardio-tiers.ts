@@ -1,9 +1,9 @@
 /**
  * Elevated (brisk) cardio prescription.
  *
- * Client-facing intake for gym members asks only whether they have 30 minutes
- * for cardio after the gym (stored as training.cardioTime: plenty | limited | none).
- * Home-only clients are not asked — they get a home bodyweight / jog / cycle menu.
+ * Cardio time is not asked. Every client gets at least 150 minutes a week.
+ * Gym clients do it after lifting when they can, otherwise at home.
+ * Home clients get a home bodyweight / jog / cycle menu.
  *
  * Floor: at least 30 minutes a day on 5 days (150 min / week), aligned with the
  * WHO adult moderate aerobic minimum. Never prescribe below that floor.
@@ -170,7 +170,7 @@ function buildPreferredElevatedLine(
     modes.length === 1
       ? MODE_PHRASE[modes[0]!]
       : modes.map((mode) => MODE_PHRASE[mode]).join(', ').replace(/, ([^,]+)$/, ', or $1')
-  return `Elevated cardio: ${CARDIO_SESSION_MINUTES} min, ${CARDIO_DAYS_PER_WEEK} days a week (${CARDIO_WEEKLY_MINUTES} min a week). ${placement} Choose from what you can do: ${list}.`
+  return `Elevated cardio: ${CARDIO_SESSION_MINUTES} min, ${CARDIO_DAYS_PER_WEEK} days a week (${CARDIO_WEEKLY_MINUTES} min a week). This weekly cardio is required. ${placement} Choose from what you can do: ${list}.`
 }
 
 function defaultElevatedLine(
@@ -182,41 +182,27 @@ function defaultElevatedLine(
   const gym = trainsAtGymLocation(location)
   const homeMenu = lowImpact ? HOME_MENU_LOW : HOME_MENU
   const gymMenu = lowImpact ? GYM_MENU_LOW : GYM_MENU
-  const floor = `Elevated cardio: ${CARDIO_SESSION_MINUTES} min, ${CARDIO_DAYS_PER_WEEK} days a week (${CARDIO_WEEKLY_MINUTES} min a week).`
+  const floor = `Elevated cardio: ${CARDIO_SESSION_MINUTES} min, ${CARDIO_DAYS_PER_WEEK} days a week (${CARDIO_WEEKLY_MINUTES} min a week). This weekly cardio is required.`
 
   // Home-only (or unknown location treated as home-friendly): always home menu.
   if (!gym) {
     return `${floor} Do this at home: ${homeMenu}. Keep moving so breathing stays hard for the full block.`
   }
 
-  // Gym / both — placement depends on after-gym answer.
-  if (tier === 'plenty') {
-    return `${floor} Do this after lifting at the gym when you can: ${gymMenu}. If you miss a gym day, use a home option: ${homeMenu}.`
-  }
-  if (tier === 'limited') {
-    return `${floor} After lifting when you have time: ${gymMenu}. On other days, do the same block at home: ${homeMenu}.`
-  }
-  // none = cannot stay after gym — still hit WHO floor away from the lifting session.
-  return `${floor} Do this separately from lifting (at home or outdoors): ${homeMenu}. Do not skip the block just because you left the gym.`
+  return `${floor} Do this after lifting at the gym when you can: ${gymMenu}. If you miss a gym day, use a home option: ${homeMenu}.`
 }
 
-function afterGymPlacementLine(source: CardioTierSource, tier: CardioTier): string | null {
+function afterGymPlacementLine(source: CardioTierSource, _tier: CardioTier): string | null {
   if (!trainsAtGymLocation(trainingLocation(source))) return null
-  if (tier === 'plenty') {
-    return 'After lifting: stay for your cardio block when you train at the gym.'
-  }
-  if (tier === 'limited') {
-    return 'After lifting: add the cardio block on days you can stay; otherwise finish it later at home.'
-  }
-  return 'After lifting: you can leave. Complete the cardio block later at home or outdoors.'
+  return 'After lifting: stay for your cardio block when you train at the gym. If you cannot stay, finish the same block later at home or outdoors.'
 }
 
-function heartRateGuidanceLine(source: CardioTierSource): string {
+export function heartRateGuidanceLine(source: CardioTierSource): string {
   const hasWatch = source?.onboarding_data?.training?.hasSmartwatch === 'yes'
   if (hasWatch) {
-    return 'Heart rate: use your smartwatch. Target a zone where breathing is hard but you can still speak short phrases (about 120–150 bpm for most adults). Stay in that range for the cardio block.'
+    return 'Heart rate: use your smartwatch. Target a zone where breathing is hard but you can still speak short phrases, about 120 to 150 bpm for most adults. Stay in that range for the cardio block.'
   }
-  return 'Heart rate: no watch on file. Use the talk test — breathe hard but still speak short phrases. Slow down if you cannot talk. Do not invent a numeric bpm target.'
+  return 'Heart rate: no watch on file. Use the talk test. Breathe hard but still speak short phrases. Slow down if you cannot talk. Do not invent a numeric bpm target.'
 }
 
 /**
@@ -236,14 +222,9 @@ export function buildCardioPlanText(
 
   const preferred = usablePreferredModes(source, lowImpact)
   const gym = trainsAtGymLocation(trainingLocation(source))
-  const placement =
-    !gym
-      ? 'Do this at home.'
-      : tier === 'plenty'
-        ? 'Prefer after lifting at the gym; use home options if you miss a day.'
-        : tier === 'limited'
-          ? 'After lifting when you can stay; otherwise at home.'
-          : 'Separate from lifting, at home or outdoors.'
+  const placement = !gym
+    ? 'Do this at home.'
+    : 'Prefer after lifting at the gym; use home options if you miss a day.'
 
   let elevated =
     preferred.length > 0
@@ -264,10 +245,47 @@ export function buildCardioPlanText(
   } else if (incline === 'sometimes') {
     lines.push('After lifting: use an incline walk for the cardio block on days you have extra time.')
   }
-  if (source?.onboarding_data?.training?.hasSmartwatch) {
-    lines.push(heartRateGuidanceLine(source))
-  }
+  lines.push(heartRateGuidanceLine(source))
   return lines.join('\n')
+}
+
+/** Elevated cardio plus the heart-rate or talk-test line that belongs with it. */
+export function hasElevatedHeartRateCardio(text: string | null | undefined): boolean {
+  const raw = text ?? ''
+  return hasElevatedCardioLine(raw) && /(?:^|\n)\s*heart rate\b/i.test(raw)
+}
+
+/** Compulsory weekly cardio: elevated heart-rate session totaling at least 150 minutes. */
+export function hasCompulsoryWeeklyCardio(text: string | null | undefined): boolean {
+  return hasElevatedHeartRateCardio(text) && /150\s*min/i.test(text ?? '')
+}
+
+/** Elevated session that already totals at least 150 minutes a week. */
+export function hasWeeklyCardioFloor(text: string | null | undefined): boolean {
+  return hasElevatedCardioLine(text) && /150\s*min/i.test(text ?? '')
+}
+
+/**
+ * Keep a plan that already has the 150 minute weekly session.
+ * Add the heart-rate line when that session is present and the line is missing.
+ * Otherwise rebuild the cardio section, keeping the current step count.
+ */
+export function ensureElevatedHeartRateCardio(
+  source: CardioTierSource,
+  current: string | null | undefined
+): string {
+  const existing = (current ?? '').trim()
+  if (hasCompulsoryWeeklyCardio(existing)) return existing
+  if (hasWeeklyCardioFloor(existing)) {
+    if (hasElevatedHeartRateCardio(existing)) return existing
+    return `${existing}\n${heartRateGuidanceLine(source)}`
+  }
+  const tier = cardioTierForPlan(source)
+  const habit = source?.onboarding_data?.lifestyle?.dailySteps
+  const steps = tierKeepsSteps(tier)
+    ? (extractStepCount(existing) ?? defaultDailyStepTarget(habit))
+    : null
+  return buildCardioPlanText(tier, steps, hasLowerLimbJointLimit(source), source)
 }
 
 /**

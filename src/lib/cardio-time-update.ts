@@ -1,5 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { applyCardioTierToText, parseCardioTier, type CardioTier } from '@/lib/ai/cardio-tiers'
+import {
+  applyCardioTierToText,
+  ensureElevatedHeartRateCardio,
+  parseCardioTier,
+  type CardioTier,
+} from '@/lib/ai/cardio-tiers'
 import { AI_DRAFT_DELIVERY_STATE, activatePlan, getNextPlanVersion } from '@/lib/plans'
 
 type OnboardingData = {
@@ -95,10 +100,17 @@ export async function republishActivePlanCardio(
   if (activeError) return { ok: false, error: activeError.message }
   if (!active) return { ok: true, alreadyAnswered: false, republished: false, planId: null }
 
-  const nextCardio = cardioTextForAnswer(data, active.cardio_plan, tier, {
-    injuries: profile.injuries,
-    medical_notes: profile.medical_notes,
-  })
+  const nextCardio = ensureElevatedHeartRateCardio(
+    {
+      injuries: profile.injuries,
+      medical_notes: profile.medical_notes,
+      onboarding_data: {
+        ...(data ?? {}),
+        training: { ...(data?.training ?? {}), cardioTime: tier },
+      } as never,
+    },
+    active.cardio_plan
+  )
   if (nextCardio === (active.cardio_plan ?? '')) {
     return { ok: true, alreadyAnswered: false, republished: false, planId: active.id }
   }

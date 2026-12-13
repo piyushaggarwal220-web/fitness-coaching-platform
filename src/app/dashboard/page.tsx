@@ -39,6 +39,8 @@ import { authenticateClient, getOnboardingLabel } from '@/lib/onboarding';
 import { useInstantLockState } from '@/hooks/useInstantLockState';
 import { SESSION_RESTORE_MESSAGE } from '@/lib/session-restore';
 import { PlanCountdownCard } from '@/components/dashboard/PlanCountdown';
+import { NewClientStatus } from '@/components/dashboard/NewClientStatus';
+import { getNewClientStatus } from '@/lib/new-client-status';
 import { PlanUpdateHome } from '@/components/dashboard/PlanUpdateHome';
 import { ActiveSubscriptionCard } from '@/components/dashboard/ActiveSubscriptionCard';
 import { CheckinDueBanner } from '@/components/dashboard/CheckinDueBanner';
@@ -50,8 +52,6 @@ import { NotificationActivationGate } from '@/components/notifications/PushNotif
 import { isPublicDemoEmail, PUBLIC_DEMO_CLIENT_NAME } from '@/lib/public-demo';
 import { CHAT_AFTER_ENROLLMENT_MESSAGE } from '@/lib/chat-availability';
 import { PwaInstallPrompt } from '@/components/pwa/PwaInstallPrompt';
-import { CardioTimePrompt } from '@/components/dashboard/CardioTimePrompt'
-import { parseCardioTier } from '@/lib/ai/cardio-tiers';
 import { getClientDashboardStatus } from '@/lib/purchase-dashboard';
 import { getActiveSubscription, getMembershipRenewalPrompt } from '@/lib/subscription';
 import { loadTodayTrackerView } from '@/lib/daily-tracker';
@@ -472,37 +472,6 @@ export default function Dashboard() {
       }
     : null
 
-  const handleCardioTimeAnswered = (tier: string) =>
-    setProfile((prev) =>
-      prev
-        ? ({
-            ...prev,
-            onboarding_data: {
-              ...prev.onboarding_data,
-              training: { ...prev.onboarding_data?.training, cardioTime: tier },
-            },
-          } as typeof prev)
-        : prev
-    )
-
-  // Extra cardio time is required for every finished intake, same as the other
-  // onboarding answers. Block the dashboard until they pick plenty, limited, or none.
-  const cardioTimeRequired =
-    !loading &&
-    Boolean(
-      profile?.onboarding_complete &&
-        !parseCardioTier(profile?.onboarding_data?.training?.cardioTime)
-    )
-  if (cardioTimeRequired) {
-    return (
-      <ClientShell>
-        <div style={{ padding: spacing[4], maxWidth: 560, margin: '0 auto' }}>
-          <CardioTimePrompt onAnswered={handleCardioTimeAnswered} />
-        </div>
-      </ClientShell>
-    )
-  }
-
   return (
     <ClientShell
       loading={loading}
@@ -529,6 +498,36 @@ export default function Dashboard() {
           </button>
         </div>
       )}
+
+      {(() => {
+        if (!profile) return null
+        const firstWeekly = allCheckins.find((row) => row.checkin_type === 'weekly') ?? null
+        const firstWeeklyMs = firstWeekly ? Date.parse(firstWeekly.submitted_at) : Number.NaN
+        const deliveredMs = activePlan?.delivered_at ? Date.parse(activePlan.delivered_at) : Number.NaN
+        const newClientStatus = getNewClientStatus({
+          onboardingComplete: profile.onboarding_complete === true,
+          planDelivered: profile.plan_delivered === true,
+          hasActivePlan: Boolean(activePlan),
+          dietOpened: Boolean(activePlan?.diet_opened_at),
+          workoutOpened: Boolean(activePlan?.workout_opened_at),
+          generationStatus: generationJob?.status ?? null,
+          instantDelivery: isDigitalPlanSlug(purchase?.plan_slug) || isAutoDeliveryCoach(profile.coach_id),
+          weeklyCheckinSubmitted: Boolean(firstWeekly),
+          weeklyPlanDeliveredAfterCheckin:
+            Number.isFinite(firstWeeklyMs) && Number.isFinite(deliveredMs) && deliveredMs >= firstWeeklyMs,
+          dueCheckinType: dueCheckin?.type === 'weekly' || dueCheckin?.type === 'mid_week' ? dueCheckin.type : null,
+          nextCheckinLabel: checkinSchedule?.nextCheckin
+            ? `${getCheckinTypeDisplayName(checkinSchedule.nextCheckin.type)} · Week ${checkinSchedule.nextCheckin.coachingWeek}`
+            : null,
+          planTitle: activePlan ? clientFacingPlanTitle(activePlan.title) : null,
+          coachingWeek: checkinSchedule?.activeCoachingWeek ?? null,
+          todaySummary:
+            todayTrackerPercent != null
+              ? `${todayTrackerPercent}% of today’s tracker is done.`
+              : null,
+        })
+        return <NewClientStatus status={newClientStatus} />
+      })()}
 
       {stickyCheckin && !isPublicDemoEmail(user?.email) && !instantLocked.tracker && (
         <CheckinDueBanner

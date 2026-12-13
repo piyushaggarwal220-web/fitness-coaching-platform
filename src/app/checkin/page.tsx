@@ -30,7 +30,7 @@ import {
   questionIndexForId,
   validateCheckinQuestion,
 } from '@/lib/checkin/question-flow';
-import { CARDIO_TIME_OPTIONS, WEEKDAY_OPTIONS } from '@/lib/onboarding';
+import { WEEKDAY_OPTIONS } from '@/lib/onboarding';
 import { getCheckinUnavailableReason, isCheckinAvailableToday } from '@/lib/checkin-schedule';
 import { offersSundayPlanChoice } from '@/lib/plan-update-cadence';
 import { brandTitle } from '@/lib/brand';
@@ -593,17 +593,6 @@ export default function CheckinPage() {
             onChange={handleChange}
             placeholder='e.g. 3 sessions, 45 min total. Write "none" if you did none.'
             required
-          />
-        );
-      case 'cardio_time':
-        return (
-          <ChoiceGroup
-            hint="Extra cardio is on top of your strength training and daily steps. Your plan updates from this answer."
-            options={CARDIO_TIME_OPTIONS}
-            value={form.cardio_time}
-            onChange={(cardio_time) =>
-              updateForm({ cardio_time: cardio_time as WeeklyCheckinFormData['cardio_time'] })
-            }
           />
         );
       case 'diet_plan_preference':

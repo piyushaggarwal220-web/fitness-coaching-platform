@@ -5,7 +5,6 @@ import type {
   MidWeekCheckinFormData,
   WeeklyCheckinFormData,
 } from '@/types/database'
-import { parseCardioTier } from '@/lib/ai/cardio-tiers'
 import {
   convertHeicFileToJpeg,
   isHeicLike,
@@ -286,7 +285,6 @@ export function validateWeeklyCheckinSection(
       'Tell us what cardio you completed. Write "none" if you did none.'
     )
     if (cardioDone) return cardioDone
-    if (!parseCardioTier(data.cardio_time)) return 'Choose how much time you can give to extra cardio.'
     const notes = requireText(data.additional_notes, 'Add a note for your coach. Write "none" if you have nothing else.')
     if (notes) return notes
     if (!data.workout_split_preference) return 'Choose whether to keep or change your workout split.'

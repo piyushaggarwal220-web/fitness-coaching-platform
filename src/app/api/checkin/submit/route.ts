@@ -38,7 +38,6 @@ import {
   normalizeWorkoutVolume,
 } from '@/lib/ai/workout-split'
 import { areProgressPhotosOptional } from '@/lib/checkin'
-import { parseCardioTier } from '@/lib/ai/cardio-tiers'
 import {
   persistCardioTimePreference,
   republishActivePlanCardio,
@@ -145,7 +144,6 @@ function validateBody(body: SubmitBody, options?: { gender?: string | null }): s
   if (!body.digestion?.trim()) return 'Digestion is required.'
   if (!body.pain_injuries?.trim()) return 'Pain or injuries are required.'
   if (!body.cardio_completed?.trim()) return 'Cardio completed is required.'
-  if (!parseCardioTier(body.cardio_time)) return 'Choose how much time you can give to extra cardio.'
   if (!body.additional_notes?.trim()) return 'Additional notes are required.'
   if (!normalizeCheckinSplitPreference(body.workout_split_preference)) {
     return 'Choose whether to keep or change your workout split.'
@@ -331,15 +329,8 @@ export async function POST(request: Request) {
 
     // Persist cardio preference only — never republish the plan inline.
     // Full plan activation during submit was timing out browsers ("Failed to fetch").
-    let weeklyCardioTier: ReturnType<typeof parseCardioTier> = null
-    if (body.checkinType === 'weekly') {
-      weeklyCardioTier = parseCardioTier(body.cardio_time)
-      if (!weeklyCardioTier) {
-        return NextResponse.json(
-          { success: false, error: 'Choose how much time you can give to extra cardio.' },
-          { status: 400 }
-        )
-      }
+    const weeklyCardioTier = body.checkinType === 'weekly' ? ('plenty' as const) : null
+    if (weeklyCardioTier) {
       const cardioSave = await persistCardioTimePreference(
         createAdminClient(),
         user.id,

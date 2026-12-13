@@ -26,6 +26,7 @@ const CLIENT_ROOTS = [
   '/membership-required',
   '/league',
   '/install',
+  '/dev/new-client-status',
 ]
 
 export function isClientAppPath(pathname: string | null | undefined): boolean {

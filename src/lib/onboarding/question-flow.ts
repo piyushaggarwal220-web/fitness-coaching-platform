@@ -1,5 +1,4 @@
 import type { OnboardingFormData } from '@/types/database'
-import { parseCardioTier } from '@/lib/ai/cardio-tiers'
 import { validateCoachPersonalities } from '@/lib/coach-personality'
 import { validateSelectedPlanGoals } from '@/lib/plan-goals'
 import {
@@ -11,7 +10,6 @@ import {
   proteinDaysNeedWeekdays,
   STRUGGLE_OPTIONS,
   trainingDaysNeedWeekdays,
-  trainsAtGym,
   type SavedPhotoUrls,
 } from '@/lib/onboarding'
 
@@ -105,14 +103,6 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
   },
   { id: 'session_length', step: 8, section: 'Training', title: 'How long is each session?' },
   { id: 'train_time', step: 8, section: 'Training', title: 'When do you prefer to train?' },
-  {
-    id: 'cardio_time',
-    step: 8,
-    section: 'Training',
-    title: 'Do you have 30 minutes for cardio after the gym?',
-    hint: 'This is after your lifting session. If you cannot stay, we still plan cardio at home.',
-    when: (form) => trainsAtGym(form.training_location),
-  },
   {
     id: 'has_smartwatch',
     step: 8,
@@ -511,11 +501,6 @@ export function validateIntakeQuestion(
       return form.workout_duration ? null : 'Please select workout duration.'
     case 'train_time':
       return form.preferred_workout_time ? null : 'Please select preferred workout time.'
-    case 'cardio_time':
-      if (!trainsAtGym(form.training_location)) return null
-      return parseCardioTier(form.cardio_time)
-        ? null
-        : 'Please say whether you have 30 minutes for cardio after the gym.'
     case 'cardio_modes':
     case 'incline_walk_after_gym':
       return null

@@ -1,4 +1,3 @@
-import { parseCardioTier } from '@/lib/ai/cardio-tiers'
 import type { WeeklyCheckinFormData } from '@/types/database'
 
 export type CheckinQuestion = {
@@ -61,12 +60,6 @@ export const CHECKIN_QUESTIONS: CheckinQuestion[] = [
     section: 'Cardio',
     title: 'What cardio did you complete?',
     hint: 'Write none if you did none.',
-  },
-  {
-    id: 'cardio_time',
-    section: 'Cardio',
-    title: 'Can you keep 30 minutes of cardio most days next week?',
-    hint: 'If you train at the gym, this can be after lifting. If not, do it at home.',
   },
   {
     id: 'diet_plan_preference',
@@ -232,10 +225,6 @@ export function validateCheckinQuestion(
       return form.cardio_completed.trim()
         ? null
         : 'Tell us what cardio you completed. Write "none" if you did none.'
-    case 'cardio_time':
-      return parseCardioTier(form.cardio_time)
-        ? null
-        : 'Choose whether you can keep 30 minutes of cardio most days.'
     case 'diet_plan_preference':
       return form.diet_plan_preference === 'keep' || form.diet_plan_preference === 'change'
         ? null

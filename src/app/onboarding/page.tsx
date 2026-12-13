@@ -97,7 +97,6 @@ import {
   WHEY_OPTIONS,
   WORKOUT_DURATION_OPTIONS,
   WORKOUT_TIME_OPTIONS,
-  CARDIO_TIME_OPTIONS,
   ONBOARDING_SPLIT_PREFERENCE_OPTIONS,
   WORKOUT_INTENSITY_OPTIONS,
   WORKOUT_VOLUME_OPTIONS,
@@ -1454,16 +1453,6 @@ function renderQuestionFields(
       return (
         <div style={s.stepContent}>
           <ChipGroup options={WORKOUT_TIME_OPTIONS} value={form.preferred_workout_time} onChange={(v) => update({ preferred_workout_time: v })} />
-        </div>
-      )
-
-    case 'cardio_time':
-      return (
-        <div style={s.stepContent}>
-          <p style={s.stepHint}>
-            Cardio after the gym means about 30 minutes of brisk work after lifting. If you cannot stay, we still plan cardio at home.
-          </p>
-          <ChipGroup options={CARDIO_TIME_OPTIONS} value={form.cardio_time} onChange={(v) => update({ cardio_time: v })} />
         </div>
       )
 

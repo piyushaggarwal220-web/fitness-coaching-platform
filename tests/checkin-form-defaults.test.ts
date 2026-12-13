@@ -42,7 +42,7 @@ describe('check-in form defaults match what the sliders show', () => {
     assert.equal(error, 'Energy must be between 1 and 10.')
   })
 
-  it('weekly: every written question and the cardio choice are required', () => {
+  it('weekly: every written question is required, and cardio time is not asked', () => {
     const photos = { front: null, side: null, back: null }
     const base = {
       ...INITIAL_WEEKLY_FORM,
@@ -56,11 +56,13 @@ describe('check-in form defaults match what the sliders show', () => {
       cardio_time: 'limited' as const,
       additional_notes: 'none',
       progress_notes: 'Stronger on squats',
+      diet_plan_preference: 'keep' as const,
+      diet_day_pattern: 'same' as const,
     }
     assert.equal(validateWeeklyCheckinForm(base, photos, { gender: 'female' }), null)
     assert.equal(
       validateWeeklyCheckinForm({ ...base, cardio_time: '' }, photos, { gender: 'female' }),
-      'Choose how much time you can give to extra cardio.'
+      null
     )
     assert.equal(
       validateWeeklyCheckinForm({ ...base, digestion: '   ' }, photos, { gender: 'female' }),
@@ -93,6 +95,8 @@ describe('check-in form defaults match what the sliders show', () => {
       cardio_time: 'plenty' as const,
       additional_notes: 'none',
       progress_notes: 'Clothes fit looser',
+      diet_plan_preference: 'keep' as const,
+      diet_day_pattern: 'same' as const,
     }
     const photos = { front: null, side: null, back: null }
     assert.equal(validateWeeklyCheckinForm(form, photos, { gender: 'female' }), null)

@@ -3,7 +3,9 @@ import { defaultDailyStepTarget, extractStepCount } from '@/lib/ai/cardio-steps'
 import {
   buildCardioPlanText,
   cardioTierForPlan,
+  ensureElevatedHeartRateCardio,
   hasElevatedCardioLine,
+  hasCompulsoryWeeklyCardio,
   hasLowerLimbJointLimit,
   tierKeepsSteps,
 } from '@/lib/ai/cardio-tiers'
@@ -141,13 +143,15 @@ export function applyLifestyleGuidance(
         lowImpact,
         profile
       )
-  const addedElevatedCardio = !hasElevatedCardioLine(beforeCardio) && hasElevatedCardioLine(cardio_plan)
+  const withHeartRate = ensureElevatedHeartRateCardio(profile, cardio_plan)
+  const addedElevatedCardio =
+    !hasCompulsoryWeeklyCardio(beforeCardio) && hasCompulsoryWeeklyCardio(withHeartRate)
 
   const beforeNotes = plan.coach_notes ?? ''
   const coach_notes = withSleepWaterGuidance(beforeNotes, profile)
   const addedSleepWater = stripPlanMeta(coach_notes) !== stripPlanMeta(beforeNotes)
 
-  return { cardio_plan, coach_notes, addedSteps, addedElevatedCardio, addedSleepWater }
+  return { cardio_plan: withHeartRate, coach_notes, addedSteps, addedElevatedCardio, addedSleepWater }
 }
 
 export async function persistLifestyleGuidance(
