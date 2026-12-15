@@ -1,5 +1,5 @@
 /** Bump this when protein/calorie/volume prompt rules change so cached hard-constraints refresh. */
-export const PLAN_QUALITY_RULES_VERSION = 'intake-available-days-supplements-v40'
+export const PLAN_QUALITY_RULES_VERSION = 'exact-diet-portions-no-cups-v41'
 
 export const WORKOUT_MUST_TRAIN_RULES = [
   'TRAINING MUST BE DELIVERED (non-negotiable):',
@@ -108,12 +108,13 @@ export const DIET_LIFESTYLE_RESPECT_RULES = [
 
 /** Shared across initial, weekly, remake, and section-edit diet prompts. */
 export const REALISTIC_PORTION_RULES = [
-  'REALISTIC FOLLOWABLE PORTIONS (non-negotiable):',
-  '- Portions must look like real Indian home cooking a person can measure without a calculator.',
-  '- Household counts (roti, cups rice, katori, eggs, bananas, tsp oil/ghee) use WHOLE or HALF steps only: 1, 1.5, 2, 2.5, 3. Never write hundredths or odd decimals like 2.55 roti, 1.75 cups, or 3.33 eggs.',
-  '- Prefer plain language: "2 rotis", "1.5 rotis" or "one and a half rotis", "1 katori cooked dal (about 150g)", "100g paneer", "2 eggs". Packaged or protein grams use 25g steps (50, 75, 100, 125, 150).',
-  '- Per meal staple cap unless the client already eats more: about 3 rotis OR about 1.5 cups cooked rice (not both huge), 1 to 2 katori dal/sabzi, cooked animal protein about 100 to 150g.',
-  '- To hit calories: nudge by half-roti, half-cup rice, 1 tsp oil/ghee, or one normal snack they already eat. Do not invent weird fractions and do not pile oversized plates on every meal.',
+  'EXACT MEASURABLE PORTIONS (non-negotiable):',
+  '- Every food needs an exact quantity the client can measure: roti/egg/banana COUNTS, cooked food in GRAMS, drinks in ML, oil/ghee in TSP. Never leave a food as "some", "a bowl", or cup-only volume.',
+  '- NEVER write cup or cups for rice, oats, poha, milk, curd, vegetables, or any other food. Cups are ambiguous. Write grams or ml instead (e.g. 150g cooked rice, 40g dry oats, 200ml milk, 100g curd).',
+  '- Household counts (roti, katori, eggs, bananas, tsp oil/ghee) use WHOLE or HALF steps only: 1, 1.5, 2, 2.5, 3. Never odd decimals like 2.55 roti or 3.33 eggs.',
+  '- Prefer: "2 rotis", "1.5 rotis", "1 katori cooked dal (about 150g)", "150g cooked rice", "100g paneer", "2 eggs", "200ml milk", "1 tsp oil". Protein/packaged grams use 25g steps (50, 75, 100, 125, 150).',
+  '- Per meal staple cap unless the client already eats more: about 3 rotis OR about 150 to 200g cooked rice (not both huge), 1 to 2 katori dal/sabzi with grams, cooked animal protein about 100 to 150g.',
+  '- To hit calories: nudge by half-roti, +25 to 50g cooked rice, 1 tsp oil/ghee, or one normal snack they already eat — never cup language and never weird fractions.',
   '- Round the food first, then write P/C/F/kcal for that plate. Never invent a decimal portion just to force an exact macro number.',
 ].join('\n')
 
@@ -121,7 +122,7 @@ export const DIET_COACH_WRITING_RULES = [
   'CLIENT-FACING DIET (plan only — no coaching essay):',
   '- Start with the Calories / Protein / Carbs / Fat header, then Day 1 (Monday) through Day 7. No opener, no roadmap, no pep talk, no "do this / avoid that" advice block.',
   '- Use the client\'s actual meal names and timings from onboarding — do not invent new slots.',
-  '- 1 to 3 food choices per meal with household portions (roti, katori, bowl) plus approx grams. Prefer foods from their intake meals, favorites, fruits, vegetables, oats answer, or staple. Coach-named foods always win over that preference.',
+  '- 1 to 3 food choices per meal with EXACT portions (roti counts, katori + grams, cooked rice in grams, drinks in ml). Prefer foods from their intake meals, favorites, fruits, vegetables, oats answer, or staple. Coach-named foods always win over that preference.',
   REALISTIC_PORTION_RULES,
   '- After EVERY meal option, one macro line on the next line: (P: 28g | C: 45g | F: 12g | ~400 kcal) for the FULL option described.',
   '- End each day with a Daily Total line summing PRIMARY options only (first option per meal, never primary plus swap).',
@@ -139,7 +140,7 @@ export const DIET_MODIFY_COACH_WRITING_RULES = [
   'DIET FORMAT (modify edits):',
   '- Keep macro lines after each meal: (P: Xg | C: Yg | F: Zg | ~K kcal).',
   '- End each day with Daily Total for PRIMARY options only.',
-  '- Household portions plus approx grams. Cooking fat teaspoons on cooked meals.',
+  '- Exact portions only (g / ml / counts / tsp). Never cup or cups. Cooking fat teaspoons on cooked meals.',
   REALISTIC_PORTION_RULES,
   '- Full Day 1 (Monday) through Day 7 (Sunday) headers with complete meal text each day.',
   '- No coaching week numbers. No goal roadmap paragraph on modify edits.',

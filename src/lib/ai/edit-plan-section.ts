@@ -39,6 +39,10 @@ import {
   workoutWithholdsTraining,
 } from '@/lib/ai/medical-plan-constraints'
 import {
+  dietHasVagueCupPortions,
+  EXACT_PORTION_RETRY_HINT,
+} from '@/lib/ai/diet-portion-exactness'
+import {
   buildDietHardConstraintsSection,
   buildWorkoutHardConstraintsSection,
 } from '@/lib/ai/prompt-builder'
@@ -602,6 +606,15 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
             }
             throw new ClaudeResponseError(
               `Diet revision failed preference safety: ${preferenceSafety.error}`
+            )
+          }
+          if (dietHasVagueCupPortions(revisedText)) {
+            if (attempt < maxAttempts - 1) {
+              dietRetryHint = EXACT_PORTION_RETRY_HINT
+              continue
+            }
+            throw new ClaudeResponseError(
+              'Diet revision still used cup/cups. Write exact grams, ml, roti counts, and tsp only.'
             )
           }
 
