@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { trackFunnelStep } from '@/lib/analytics/funnel'
+import { persistMetaClickIdsFromLocation } from '@/lib/analytics/meta-attribution'
 import Link from 'next/link'
 import { CheckoutFunnelLink } from '@/components/analytics/CheckoutFunnelLink'
 import { AnimatedTransformations } from '@/components/landing/AnimatedTransformations'
@@ -547,27 +548,97 @@ function ResultSwipe() {
   )
 }
 
-function TalkToCoach({ coach }: { coach: StorefrontCoach }) {
-  const username = coach.handle.replace(/^@/, '')
+const CALL_BOOKED_KEY = 'lurvox_consult_booked'
+const CALL_MESSAGE = 'Please call me. I want to talk to Coach Piyush about LURVOX coaching.'
+
+function TalkToCoach() {
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [booked, setBooked] = useState(false)
+
+  useEffect(() => {
+    try {
+      setBooked(window.localStorage.getItem(CALL_BOOKED_KEY) === '1')
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setLoading(true)
+    setError('')
+    persistMetaClickIdsFromLocation()
+    trackFunnelStep('talk_to_coach', { source: 'preview10', path: '/preview10' })
+    try {
+      const res = await fetch('/api/public/talk-to-a-coach', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, phone, message: CALL_MESSAGE }),
+      })
+      const payload = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null
+      if (!res.ok || !payload?.ok) {
+        setError(payload?.error ?? 'Could not send. Please try again.')
+        setLoading(false)
+        return
+      }
+      setBooked(true)
+      try {
+        window.localStorage.setItem(CALL_BOOKED_KEY, '1')
+      } catch {
+        /* ignore */
+      }
+    } catch {
+      setError('Network error. Please try again.')
+    }
+    setLoading(false)
+  }
+
   return (
     <section className="lx3-talk" id="talk" aria-labelledby="lx3-talk-title">
-      <p className="lx3-eyebrow">Instagram</p>
-      <h2 id="lx3-talk-title">Message Piyush Aggarwal.</h2>
-      <div className="lx3-talk-card">
-        <p className="lx3-plans-lede">
-          Message {coach.name} on Instagram. This opens a direct message to {coach.handle}.
-        </p>
-        <a
-          className="lx3-talk-instagram"
-          href={`https://ig.me/m/${username}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => trackFunnelStep('talk_to_coach', { source: 'preview10', path: '/preview10' })}
-        >
-          Message on Instagram
-        </a>
-        <p className="lx3-talk-note">Opens Instagram so you can write to {coach.name}.</p>
-      </div>
+      <p className="lx3-eyebrow">Free call</p>
+      <h2 id="lx3-talk-title">Talk to a coach.</h2>
+      {booked ? (
+        <div className="lx3-talk-card">
+          <p className="lx3-talk-done">Call booked.</p>
+          <p className="lx3-plans-lede">A coach will call you on this number. The call is free and does not start a plan.</p>
+        </div>
+      ) : (
+        <form className="lx3-talk-card" onSubmit={submit}>
+          <p className="lx3-plans-lede">Name and WhatsApp number. A coach calls you. No payment.</p>
+          <label>
+            Name
+            <input
+              name="name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              autoComplete="name"
+              required
+              minLength={2}
+            />
+          </label>
+          <label>
+            WhatsApp number
+            <input
+              name="phone"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="98765 43210"
+              required
+            />
+          </label>
+          {error ? <p className="lx3-talk-error">{error}</p> : null}
+          <button type="submit" disabled={loading}>
+            {loading ? 'Sending…' : 'Request a call'}
+          </button>
+          <p className="lx3-talk-note">Free. Paying later is what starts your plan.</p>
+        </form>
+      )}
     </section>
   )
 }
@@ -746,7 +817,7 @@ export function Preview10Storefront({ coaches }: { coaches: StorefrontCoach[] })
       </section>
 
       <ResultSwipe />
-      {coaches[0] ? <TalkToCoach coach={coaches[0]} /> : null}
+      <TalkToCoach />
 
       <section className="lx3-truth" id="truth" aria-labelledby="lx3-truth-title">
         <p className="lx3-eyebrow lx3-eyebrow-orange">Truth check</p>
