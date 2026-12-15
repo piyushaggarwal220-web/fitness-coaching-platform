@@ -68,10 +68,6 @@ import {
   workoutViolatesAvailableDays,
   workoutWithholdsTraining,
 } from '@/lib/ai/medical-plan-constraints'
-import {
-  dietHasVagueCupPortions,
-  EXACT_PORTION_RETRY_HINT,
-} from '@/lib/ai/diet-portion-exactness'
 import { profileToComplexityInput } from '@/lib/complexity/profile-input'
 import {
   getPromptCategoryForAction,
@@ -290,7 +286,7 @@ const LIBRARY_DIET_OUTPUT_INSTRUCTIONS = [
   '- CRITICAL: The diet prose MUST include all 7 days as separate labeled sections: Day 1 (Monday) through Day 7 (Sunday). Never skip a day. Never write "same every day" without repeating the full day blocks.',
   DAY_HEADER_PROMPT_RULES,
   '- Each day section must include breakfast, lunch, dinner, and snacks with concrete foods and approximate portions.',
-  '- EXACT PORTIONS: every food needs a measurable qty — roti/egg counts, cooked food in grams, drinks in ml, oil in tsp. NEVER write cup or cups. Example: 150g cooked rice, 1 katori cooked dal about 150g, 100g paneer, 200ml milk. Household counts use whole or half steps only (1, 1.5, 2, 2.5, 3). About 3 rotis OR 150 to 200g cooked rice per meal max unless they already eat more. Nudge with half-roti / +25 to 50g rice / 1 tsp oil / one normal snack.',
+  '- EXACT PORTIONS: every food needs a clear qty — roti/egg counts, cooked food in grams, drinks in ml, oil in tsp. Example: 150g cooked rice, 1 katori cooked dal about 150g, 100g paneer, 200ml milk. Cup/bowl/glass only as a helper next to those numbers. Household counts use whole or half steps only (1, 1.5, 2, 2.5, 3). About 3 rotis OR 150 to 200g cooked rice per meal max unless they already eat more. Nudge with half-roti / +25 to 50g rice / 1 tsp oil / one normal snack.',
   '- Set nutrition_plan.calories, protein, carbs, and fat to the rounded AVERAGE daily totals from the 7-day plan (sum each day, divide by 7). NEVER use 0 or placeholder values.',
   '- Header macros MUST match the meal plan: if meals show (P: Xg | C: Yg | F: Zg | ~K kcal) lines, totals must reflect those sums. Count only the primary option per meal, never primary plus swap.',
   '- Include a clear daily average line in the prose, e.g. "Daily averages: ~1850 kcal | P: 95g | C: 200g | F: 55g" matching the header fields. Protein in that line is the honest food sum, not a prettier higher number.',
@@ -1200,22 +1196,6 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
           `Diet plan ignored the requested variety after ${maxAttempts} attempts.`
         )
       }
-      if (dietHasVagueCupPortions(dietProse)) {
-        lastValidationError =
-          'Diet used cup/cups instead of exact grams, ml, or counts.'
-        if (attempt < maxAttempts - 1) {
-          completenessHint = buildDiagnoseHint({
-            attempt: attempt + 1,
-            stage: 'preference',
-            reason: EXACT_PORTION_RETRY_HINT,
-          })
-          continue
-        }
-        throw new GeneratePlanError(
-          `Diet plan still used vague cup portions after ${maxAttempts} attempts.`
-        )
-      }
-
       const preferenceSafety = enforceDietPreference(
         plan.nutrition_plan,
         input.profile.diet_preference,

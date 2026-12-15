@@ -549,7 +549,7 @@ function buildLowCalorieHint(
   return (
     `Meal math averages ~${cals} kcal/day but this client's Mifflin-St Jeor target is ~${target} kcal/day.${maintenance} ` +
     `Do not invent a crash diet below the floor. Rebuild all 7 days: adjust portions (${bumpFoods}) in whole/half household steps only (1, 1.5, 2, 2.5 roti or gram steps — never 2.55) so each Daily Total lands near ~${target} kcal — not padded above it. ` +
-    'Prefer adding one normal snack or half-roti / +25 to 50g cooked rice nudges over oversized plates. Never write cup or cups — use grams or ml. ' +
+    'Prefer adding one normal snack or half-roti / +25 to 50g cooked rice nudges over oversized plates. Keep exact grams or ml on every food. ' +
     'The Calories header and weekly average must match those Daily Total lines — never a higher header with lower meals.'
   )
 }
