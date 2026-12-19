@@ -26,7 +26,6 @@ import { loadHeldPlansForUpgrade } from '@/lib/payments/plan-upgrade-lookup'
 import { quotePlanUpgrade } from '@/lib/payments/plan-upgrade-pricing'
 import { recordPromoCodeUsage } from '@/lib/payments/promo-codes'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { resolveAppBaseUrl } from '@/lib/admin/portal-urls'
 
 export type CheckoutPaymentResult =
   | {
@@ -34,6 +33,8 @@ export type CheckoutPaymentResult =
       redirectTo: string
       purchaseId: string
       alreadyClaimed: boolean
+      /** Unclaimed purchase the paying browser may finish via lx_pay_setup cookie. */
+      setupPurchaseId?: string | null
       message?: string
     }
   | { ok: false; status: number; error: string }
@@ -65,21 +66,21 @@ function setupRedirect(input: {
   email: string
   paymentId: string
 }): { redirectTo: string; message?: string } {
-  const appBase = resolveAppBaseUrl().replace(/\/$/, '')
+  // Stay on the host that just verified payment so the setup cookies survive the hop.
   // Page URLs reach Meta through the pixel, so no token, email, or payment ID goes in them.
   if (input.alreadyClaimed) {
     return {
-      redirectTo: `${appBase}/login?setup=1`,
+      redirectTo: '/login?setup=1',
       message: 'This payment already has an account. Please sign in.',
     }
   }
   if (input.claimToken) {
     // The API route sets an httpOnly cookie, then redirects to the clean /create-account page.
     return {
-      redirectTo: `${appBase}/api/payment/claim-start?token=${encodeURIComponent(input.claimToken)}`,
+      redirectTo: `/api/payment/claim-start?token=${encodeURIComponent(input.claimToken)}`,
     }
   }
-  return { redirectTo: `${appBase}/create-account` }
+  return { redirectTo: '/create-account' }
 }
 
 /** Record a captured coaching checkout and return the account-setup URL. */
@@ -329,6 +330,7 @@ export async function completeCheckoutPayment(
       ok: true,
       purchaseId: result.purchaseId,
       alreadyClaimed: result.alreadyClaimed,
+      setupPurchaseId: result.alreadyClaimed || result.autoApplied ? null : result.purchaseId,
       redirectTo: next.redirectTo,
       message: next.message,
     }

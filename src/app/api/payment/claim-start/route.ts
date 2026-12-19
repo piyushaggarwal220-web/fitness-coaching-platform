@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server'
-import { resolveAppBaseUrl } from '@/lib/admin/portal-urls'
 import { CLAIM_COOKIE, claimCookieOptions } from '@/lib/payments/claim-cookie'
 
 export const dynamic = 'force-dynamic'
@@ -11,7 +10,8 @@ export const dynamic = 'force-dynamic'
  */
 export async function GET(request: Request) {
   const token = new URL(request.url).searchParams.get('token')?.trim() ?? ''
-  const response = NextResponse.redirect(new URL('/create-account', resolveAppBaseUrl()), 303)
+  // Redirect on this same host. A jump to another origin would drop the setup cookie.
+  const response = NextResponse.redirect(new URL('/create-account', request.url), 303)
   if (token) response.cookies.set(CLAIM_COOKIE, token, claimCookieOptions())
   return response
 }

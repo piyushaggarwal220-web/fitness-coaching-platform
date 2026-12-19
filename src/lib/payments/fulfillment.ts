@@ -71,6 +71,7 @@ export type ClaimPurchaseInput = {
   token?: string
   email?: string
   paymentId?: string
+  purchaseId?: string
 }
 
 /** @deprecated Prefer recordCapturedPayment + claimPurchaseWithPassword for checkout. */
@@ -360,33 +361,16 @@ async function recordCapturedPaymentRecord(
         }
       }
 
-      // Browser verify lost the race with the webhook. Mint a fresh setup token so
-      // the buyer still lands on the password screen, not the Razorpay receipt form.
-      const refreshToken = createClaimToken()
-      const { data: updated, error: updateError } = await admin
-        .from('purchases')
-        .update({
-          claim_token_hash: refreshToken.hash,
-          claim_token_expires_at: refreshToken.expiresAt,
-          customer_email: racedPurchase.customer_email || email,
-          customer_name: racedPurchase.customer_name || name || null,
-        })
-        .eq('id', racedPurchase.id)
-        .select('*')
-        .single()
-
-      if (updateError || !updated) {
-        throw new Error(updateError?.message ?? 'Failed to store purchase after race')
-      }
-
+      // Keep the first writer's setup token so the emailed link still works.
+      // The paying browser finishes setup with the signed lx_pay_setup cookie.
       return {
-        purchaseId: (updated as Purchase).id,
-        claimToken: refreshToken.raw,
+        purchaseId: racedPurchase.id,
+        claimToken: null,
         alreadyClaimed: false,
-        customerEmail: (updated as Purchase).customer_email,
-        customerName: (updated as Purchase).customer_name,
-        planSlug: (updated as Purchase).plan_slug,
-        razorpayPaymentId: (updated as Purchase).razorpay_payment_id,
+        customerEmail: racedPurchase.customer_email,
+        customerName: racedPurchase.customer_name,
+        planSlug: racedPurchase.plan_slug,
+        razorpayPaymentId: racedPurchase.razorpay_payment_id,
       }
     }
 
@@ -563,6 +547,8 @@ export async function lookupClaimablePurchase(input: {
   token?: string
   email?: string
   paymentId?: string
+  /** Set only from the signed post-payment cookie on the paying browser. */
+  purchaseId?: string
 }): Promise<{
   purchaseId: string
   customerEmail: string
@@ -592,6 +578,17 @@ export async function lookupClaimablePurchase(input: {
       throw new Error(
         'This setup link is invalid. If you already created your password, sign in. Otherwise use your email and Razorpay payment ID.'
       )
+    }
+  } else if (input.purchaseId?.trim()) {
+    const { data, error } = await admin
+      .from('purchases')
+      .select('*')
+      .eq('id', input.purchaseId.trim())
+      .maybeSingle()
+    if (error) throw new Error(error.message)
+    purchase = data as PurchaseRow | null
+    if (!purchase || purchase.status !== 'captured') {
+      throw new Error('No payment found for this checkout. Use your email and Razorpay payment ID.')
     }
   } else {
     const email = input.email?.trim().toLowerCase()
@@ -647,6 +644,7 @@ export async function lookupClaimablePurchase(input: {
   }
 
   const viaToken = Boolean(input.token?.trim())
+  const viaVerifiedPay = viaToken || Boolean(input.purchaseId?.trim())
   const linkState = setupLinkLookupState({
     claimed: isClaimed(purchase),
     expiresAt: viaToken ? purchase.claim_token_expires_at : null,
@@ -669,8 +667,8 @@ export async function lookupClaimablePurchase(input: {
     onboardingComplete = profile?.onboarding_complete === true
   }
 
-  // Claim token proves inbox ownership. Incomplete onboarding may use receipt too.
-  const canSetPassword = !alreadyClaimed || viaToken || !onboardingComplete
+  // Claim token or the paying-browser cookie proves this checkout. Incomplete onboarding may use receipt too.
+  const canSetPassword = !alreadyClaimed || viaVerifiedPay || !onboardingComplete
 
   return {
     purchaseId: purchase.id,
@@ -698,6 +696,7 @@ export async function claimPurchaseWithPassword(
     token: input.token,
     email: input.email,
     paymentId: input.paymentId,
+    purchaseId: input.purchaseId,
   })
 
   const { data: purchaseRaw, error: purchaseError } = await admin
@@ -722,7 +721,7 @@ export async function claimPurchaseWithPassword(
     // finished onboarding (or they still have a valid claim token proving email
     // ownership), let them set/update the password instead of dead-ending on
     // "already set up" with a password they do not remember.
-    const claimedViaToken = Boolean(input.token?.trim())
+    const claimedViaToken = Boolean(input.token?.trim() || input.purchaseId?.trim())
     const { data: claimedProfile } = await admin
       .from('profiles')
       .select('onboarding_complete, name')
@@ -779,7 +778,7 @@ export async function claimPurchaseWithPassword(
   let isNewUser = false
   let needsLogin = false
   let userId = await findAuthUserIdByEmail(admin, email)
-  const claimedViaToken = Boolean(input.token?.trim())
+  const claimedViaToken = Boolean(input.token?.trim() || input.purchaseId?.trim())
 
   const { data: existingProfile } = userId
     ? await admin

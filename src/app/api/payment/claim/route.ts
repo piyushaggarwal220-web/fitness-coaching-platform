@@ -1,6 +1,10 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
-import { CLAIM_COOKIE } from '@/lib/payments/claim-cookie'
+import {
+  CLAIM_COOKIE,
+  PAY_SETUP_COOKIE,
+  readPaySetupPurchaseId,
+} from '@/lib/payments/claim-cookie'
 import { claimPurchaseWithPassword } from '@/lib/payments/fulfillment'
 import { consumeCheckoutIntakeBasicsForUser } from '@/lib/payments/checkout-intake-basics'
 import { logPurchaseStep } from '@/lib/payments/purchase-flow-log'
@@ -32,10 +36,14 @@ export async function POST(request: Request) {
   }
 
   const cookieStore = await cookies()
-  const token = body.token?.trim() || cookieStore.get(CLAIM_COOKIE)?.value?.trim() || ''
-  const hasToken = Boolean(token)
   const hasReceipt = Boolean(body.email?.trim() && body.paymentId?.trim())
-  if (!hasToken && !hasReceipt) {
+  const payPurchaseId = readPaySetupPurchaseId(cookieStore.get(PAY_SETUP_COOKIE)?.value)
+  // Receipt fields win over a leftover cookie. Paying-browser cookie covers the webhook race.
+  const token = hasReceipt
+    ? ''
+    : body.token?.trim() || cookieStore.get(CLAIM_COOKIE)?.value?.trim() || ''
+  const hasToken = Boolean(token)
+  if (!hasToken && !hasReceipt && !payPurchaseId) {
     return NextResponse.json(
       {
         success: false,
@@ -46,15 +54,40 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await claimPurchaseWithPassword({
-      token: token || undefined,
-      email: body.email,
-      paymentId: body.paymentId,
-      password,
-      name: body.name,
-    })
+    let result
+    try {
+      // Receipt wins. The paying-browser cookie wins over a leftover email-link cookie.
+      if (hasReceipt) {
+        result = await claimPurchaseWithPassword({
+          email: body.email,
+          paymentId: body.paymentId,
+          password,
+          name: body.name,
+        })
+      } else if (payPurchaseId && !body.token?.trim()) {
+        result = await claimPurchaseWithPassword({
+          purchaseId: payPurchaseId,
+          password,
+          name: body.name,
+        })
+      } else {
+        result = await claimPurchaseWithPassword({
+          token: token || undefined,
+          password,
+          name: body.name,
+        })
+      }
+    } catch (firstError) {
+      if (hasReceipt || !payPurchaseId || !hasToken) throw firstError
+      result = await claimPurchaseWithPassword({
+        purchaseId: payPurchaseId,
+        password,
+        name: body.name,
+      })
+    }
     // The setup token is single-use. Clear it once the claim succeeds.
     if (hasToken) cookieStore.delete(CLAIM_COOKIE)
+    cookieStore.delete(PAY_SETUP_COOKIE)
 
     if (result.alreadyClaimed) {
       const session = await establishPurchaseSession(result.email, password)

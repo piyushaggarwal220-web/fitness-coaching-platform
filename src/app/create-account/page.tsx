@@ -94,14 +94,35 @@ function CreateAccountForm() {
         if (cancelled) return
 
         if (res.ok && data.success) {
-          if (applyLookup(data)) return
-          setMode('token')
-          clearSetupHandoff()
-          return
+          const lockToSignIn =
+            data.alreadyClaimed === true &&
+            data.canSetPassword === false &&
+            data.onboardingComplete === true
+          // A leftover cookie from an older purchase must not block this checkout.
+          if (lockToSignIn) {
+            const handoff = readSetupHandoff()
+            if (!handoff) {
+              applyLookup(data)
+              return
+            }
+          } else if (applyLookup(data)) {
+            return
+          } else {
+            setMode('token')
+            clearSetupHandoff()
+            return
+          }
         }
 
-        // No setup cookie: recover from the same-browser checkout handoff.
-        if (res.status === 404 && data.code === 'no_claim') {
+        // No setup cookie, a leftover cookie from an older checkout, or a claimed
+        // previous purchase: recover from the same-browser handoff, then the payment-ID form.
+        const leftoverClaimed =
+          res.ok &&
+          data.success &&
+          data.alreadyClaimed === true &&
+          data.canSetPassword === false &&
+          data.onboardingComplete === true
+        if ((res.status === 404 && data.code === 'no_claim') || res.status === 400 || leftoverClaimed) {
           const handoff = readSetupHandoff()
           if (handoff) {
             const handoffRes = await fetch('/api/payment/claim-lookup', {

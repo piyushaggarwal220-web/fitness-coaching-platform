@@ -6,6 +6,7 @@ import { sendDirectWhatsApp } from '@/lib/notifications/whatsapp-provider'
 import { sendNotification } from '@/lib/notifications/dispatcher'
 import { INSTANT_PLAN_WINDOW_LABEL } from '@/lib/plan-delivery-window'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { resolveAuthEmailRedirectOrigin } from '@/lib/admin/portal-urls'
 import type { NotificationType } from '@/types/database'
 
 export type { MembershipReminderStage } from '@/lib/entitlements'
@@ -13,10 +14,7 @@ export type { MembershipReminderStage } from '@/lib/entitlements'
 type DeliveryResult = { sent: number; skipped: number; failed: number }
 
 function appBaseUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim()
-  if (configured) return configured.replace(/\/+$/, '')
-  if (process.env.VERCEL_URL?.trim()) return `https://${process.env.VERCEL_URL.trim()}`
-  return 'http://localhost:3000'
+  return resolveAuthEmailRedirectOrigin()
 }
 
 function firstName(name: string | null | undefined): string {
@@ -147,9 +145,11 @@ export async function sendAccountSetupRecovery(input: {
   const loginUrl = `${appBaseUrl()}/login`
   const onboardingUrl = `${appBaseUrl()}/onboarding`
   const dashboardUrl = `${appBaseUrl()}/dashboard`
+  // Never mint here. Rotating the hash would invalidate the setup link already emailed.
+  const token = input.token?.trim() || null
   // The setup token goes through claim-start, which sets it in a cookie. The email link never carries it on a page URL.
-  const passwordUrl = input.token
-    ? `${appBaseUrl()}/api/payment/claim-start?token=${encodeURIComponent(input.token)}`
+  const passwordUrl = token
+    ? `${appBaseUrl()}/api/payment/claim-start?token=${encodeURIComponent(token)}`
     : input.paymentId
       ? `${appBaseUrl()}/create-account`
       : null
@@ -190,7 +190,7 @@ export async function sendAccountSetupRecovery(input: {
       <p>If you feel lost, do these steps in order — you do not need to guess.</p>
       <ol>
         <li style="margin:0 0 10px"><strong>Create your password</strong><br/>Use the link above. ${
-          input.token
+          token
             ? 'This secure link expires in 7 days. If you already saved a password, the same link takes you to sign in.'
             : 'If you already saved a password, the same link takes you to sign in.'
         }</li>

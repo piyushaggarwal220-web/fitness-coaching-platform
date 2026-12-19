@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { canonicalRazorpayReference } from '../src/lib/payments/razorpay-reference'
 import { setupLinkLookupState } from '../src/lib/payments/fulfillment'
+import {
+  createPaySetupCookieValue,
+  readPaySetupPurchaseId,
+} from '../src/lib/payments/claim-cookie'
 import { isMetaPurchaseEligibleSale } from '../src/lib/analytics/meta-purchase-eligibility'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -137,6 +141,34 @@ assert.match(read('src/app/create-account/page.tsx'), /canSetPassword/)
 assert.match(read('src/app/login/page.tsx'), /setupReady/)
 assert.match(read('src/app/reset-password/page.tsx'), /\/onboarding/)
 
+const claimLookup = read('src/app/api/payment/claim-lookup/route.ts')
+const claimRoute = read('src/app/api/payment/claim/route.ts')
+const createAccount = read('src/app/create-account/page.tsx')
+const claimStart = read('src/app/api/payment/claim-start/route.ts')
+assert.match(claimLookup, /Typed email \+ payment ID must win/)
+assert.match(claimLookup, /payPurchaseId && !bodyToken/)
+assert.match(claimRoute, /Receipt wins/)
+assert.match(read('src/lib/payments/complete-checkout-payment.ts'), /setupPurchaseId/)
+assert.match(read('src/lib/payments/complete-checkout-payment.ts'), /redirectTo: '\/create-account'/)
+assert.match(read('src/app/api/payment/verify/route.ts'), /PAY_SETUP_COOKIE/)
+assert.match(read('src/app/api/payment/resume/route.ts'), /PAY_SETUP_COOKIE/)
+assert.match(read('src/app/api/payment/razorpay-callback/route.ts'), /PAY_SETUP_COOKIE/)
+assert.match(claimStart, /new URL\('\/create-account', request\.url\)/)
+assert.doesNotMatch(lifecycle, /issuePurchaseClaimToken/)
+assert.match(lifecycle, /resolveAuthEmailRedirectOrigin/)
+assert.match(fulfillment, /Keep the first writer's setup token/)
+assert.doesNotMatch(fulfillment, /Mint a fresh setup token/)
+assert.match(createAccount, /leftoverClaimed/)
+assert.match(createAccount, /res\.status === 400/)
+
+process.env.RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || 'verify-pay-setup-secret'
+const purchaseId = '11111111-2222-3333-4444-555555555555'
+const cookie = createPaySetupCookieValue(purchaseId, 1_000)
+assert.ok(cookie)
+assert.equal(readPaySetupPurchaseId(cookie, 1_000), purchaseId)
+assert.equal(readPaySetupPurchaseId(cookie, 1_000 + 3 * 60 * 60 * 1000), null)
+assert.equal(readPaySetupPurchaseId(`${purchaseId}.1000.deadbeef`, 1_000), null)
+
 console.log('✓ Payment operation schema has durable idempotency')
 console.log('✓ Claim tokens remain hashed at rest')
 console.log('✓ Webhook handles captured, failed, and refunded events')
@@ -147,3 +179,6 @@ console.log('✓ Anthropic rollback path has classified retries and model fallba
 console.log('✓ OpenAI is the default (and only live) plan provider with classified retries')
 console.log('✓ Results-guarantee policy is disclosed in Terms and server-enforced')
 console.log('✓ A capitalized Razorpay pay_ prefix still matches the stored payment id')
+console.log('✓ Paying browser can finish setup without rotating the emailed claim token')
+console.log('✓ Receipt lookup wins over a leftover setup cookie')
+console.log('✓ Setup email links stay on the public app origin and same-host claim-start')

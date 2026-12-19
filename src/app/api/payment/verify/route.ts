@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server'
 import { completeCheckoutPayment } from '@/lib/payments/complete-checkout-payment'
+import {
+  PAY_SETUP_COOKIE,
+  createPaySetupCookieValue,
+  paySetupCookieOptions,
+} from '@/lib/payments/claim-cookie'
 
 type VerifyPaymentBody = {
   planSlug?: string
@@ -40,11 +45,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: result.error }, { status: result.status })
   }
 
-  return NextResponse.json({
+  const response = NextResponse.json({
     success: true,
     alreadyClaimed: result.alreadyClaimed,
     purchaseId: result.purchaseId,
     redirectTo: result.redirectTo,
     ...(result.message ? { message: result.message } : {}),
   })
+  const paySetup = result.setupPurchaseId ? createPaySetupCookieValue(result.setupPurchaseId) : null
+  if (paySetup) response.cookies.set(PAY_SETUP_COOKIE, paySetup, paySetupCookieOptions())
+  return response
 }

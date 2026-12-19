@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server'
-import { resolveAppBaseUrl } from '@/lib/admin/portal-urls'
 import { completeCheckoutPayment } from '@/lib/payments/complete-checkout-payment'
+import {
+  PAY_SETUP_COOKIE,
+  createPaySetupCookieValue,
+  paySetupCookieOptions,
+} from '@/lib/payments/claim-cookie'
 
 export const dynamic = 'force-dynamic'
 
-function appRedirect(path: string): NextResponse {
-  return NextResponse.redirect(new URL(path, resolveAppBaseUrl()), 303)
+function appRedirect(request: Request, path: string): NextResponse {
+  return NextResponse.redirect(new URL(path, request.url), 303)
 }
 
 function checkoutPath(plan: string, paymentReturn: 'failed' | 'unconfirmed'): string {
@@ -51,7 +55,7 @@ async function handle(request: Request): Promise<NextResponse> {
   const failed = Boolean(fields['error[code]'] || fields['error[description]'] || fields.error)
 
   if (failed || !orderId || !paymentId || !signature) {
-    return appRedirect(checkoutPath(plan, 'failed'))
+    return appRedirect(request, checkoutPath(plan, 'failed'))
   }
 
   const result = await completeCheckoutPayment({
@@ -64,10 +68,13 @@ async function handle(request: Request): Promise<NextResponse> {
   })
 
   if (!result.ok) {
-    return appRedirect(checkoutPath(plan, result.status === 400 ? 'failed' : 'unconfirmed'))
+    return appRedirect(request, checkoutPath(plan, result.status === 400 ? 'failed' : 'unconfirmed'))
   }
 
-  return NextResponse.redirect(result.redirectTo, 303)
+  const response = NextResponse.redirect(new URL(result.redirectTo, request.url), 303)
+  const paySetup = result.setupPurchaseId ? createPaySetupCookieValue(result.setupPurchaseId) : null
+  if (paySetup) response.cookies.set(PAY_SETUP_COOKIE, paySetup, paySetupCookieOptions())
+  return response
 }
 
 export async function GET(request: Request) {
