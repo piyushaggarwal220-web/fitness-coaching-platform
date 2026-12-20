@@ -1367,7 +1367,7 @@ Day 7 (Sunday): Active Recovery`,
 }
 
 {
-  assert('parser version rebuilds stored tracker days', TRACKER_PARSER_VERSION === 24)
+  assert('parser version rebuilds stored tracker days', TRACKER_PARSER_VERSION === 25)
   const liveDiet = `Day 3 (Wednesday)
 Breakfast, 10:00
 Have 60g oats.
@@ -1553,6 +1553,47 @@ assert(
   'countParsedWorkoutExercises counts exercises in real workout plan',
   countParsedWorkoutExercises(planV1.workout_plan ?? '') > 0
 )
+
+{
+  const mealNotesWorkout = `Day 1 (Monday)
+
+Existing meals, quantities, training, running, steps, and schedule remain unchanged.
+
+Day 2 (Tuesday)
+
+5:00 a.m. Breakfast: Portable omelette sandwich prepared at home.
+1:00 p.m. Office snack: Fruit and yogurt.
+4:00 p.m. Lunch: Main lunch after returning home.
+
+Day 3 (Wednesday)
+
+5:00 a.m. Breakfast: Portable overnight oats with protein prepared at home.
+
+Day 4 (Thursday)
+
+Existing meals, quantities, training, running, steps, and schedule remain unchanged.
+
+Day 5 (Friday)
+
+5:00 a.m. Breakfast: Portable oats with a protein source prepared at home.
+
+Day 6 (Saturday)
+
+Existing meals, quantities, training, running, steps, and schedule remain unchanged.
+
+Day 7 (Sunday)
+
+Existing meals, quantities, training, running, steps, and schedule remain unchanged.`
+  const mealSnap = buildTrackerSnapshot({
+    ...planV1,
+    workout_plan: mealNotesWorkout,
+  })
+  const mealWorkouts = mealSnap.items.filter((item) => item.type === 'workout')
+  assert(
+    'meal notes in the workout field do not become a rest-all-week tracker',
+    mealWorkouts.every((item) => item.focus !== 'Rest day') && mealWorkouts.length === 0
+  )
+}
 
 // Regression: Clients with a delivered active plan must see their workout immediately on delivery day
 // even when checkin_schedule_started_at is next midnight IST (Day 0).

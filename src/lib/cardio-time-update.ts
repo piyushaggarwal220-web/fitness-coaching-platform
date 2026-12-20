@@ -6,6 +6,7 @@ import {
   type CardioTier,
 } from '@/lib/ai/cardio-tiers'
 import { AI_DRAFT_DELIVERY_STATE, activatePlan, getNextPlanVersion } from '@/lib/plans'
+import { recoverWorkoutPlanFromHistory } from '@/lib/recover-workout-plan'
 
 type OnboardingData = {
   training?: Record<string, unknown> | null
@@ -118,6 +119,7 @@ export async function republishActivePlanCardio(
     return { ok: false, error: 'Your plan has no coach assigned, so the cardio update cannot be published yet.' }
   }
 
+  const workoutPlan = await recoverWorkoutPlanFromHistory(admin, userId, active.workout_plan)
   const version = await getNextPlanVersion(admin, userId)
   const now = new Date().toISOString()
   const { data: draft, error: draftError } = await admin
@@ -127,7 +129,7 @@ export async function republishActivePlanCardio(
       coach_id: active.coach_id,
       title: active.title,
       phase: active.phase,
-      workout_plan: active.workout_plan,
+      workout_plan: workoutPlan,
       nutrition_plan: active.nutrition_plan,
       cardio_plan: nextCardio,
       supplement_plan: active.supplement_plan,

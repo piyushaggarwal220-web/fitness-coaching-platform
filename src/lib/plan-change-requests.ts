@@ -15,6 +15,7 @@ import {
 } from '@/lib/plan-change-policy'
 import { encodePlanMeta } from '@/lib/plan-metadata'
 import { persistAiPlanDraft, updateAiPlanDraft, activatePlan } from '@/lib/plans'
+import { recoverWorkoutPlanFromHistory } from '@/lib/recover-workout-plan'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { autoAssignCoachToClient } from '@/lib/coach-assignment'
 import { PLAN_CHANGE_DAILY_LIMIT } from '@/lib/plan-change-limits'
@@ -259,12 +260,17 @@ async function reservePlanChangeDraft(
     return existing.id
   }
 
+  const recoveredWorkout = await recoverWorkoutPlanFromHistory(
+    admin,
+    request.client_id,
+    active.workout_plan
+  )
   const form: PlanFormData = {
     client_id: request.client_id,
     title: 'AI Draft · Client request',
     phase: active.phase ?? '',
     nutrition_plan: active.nutrition_plan?.trim() || '',
-    workout_plan: active.workout_plan?.trim() || '',
+    workout_plan: recoveredWorkout,
     cardio_plan: active.cardio_plan?.trim() || '',
     supplement_plan: active.supplement_plan?.trim() || '',
     coach_notes: metaNotes,
@@ -400,6 +406,7 @@ export async function processPlanChangeRequest(requestId: string): Promise<void>
     if (!profile) throw new Error('Client profile not found')
     const active = (activePlan as Plan | null) ?? null
     if (!active) throw new Error('No active plan to edit')
+    active.workout_plan = await recoverWorkoutPlanFromHistory(admin, request.client_id, active.workout_plan)
     const checkin = (latestCheckin as Checkin | null) ?? null
     const clientJourney = await loadClientJourneySnapshot(admin, {
       clientId: request.client_id,

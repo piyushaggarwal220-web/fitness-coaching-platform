@@ -25,7 +25,7 @@ import {
 } from '@/lib/ai/client-planner-pure'
 import { inferPlanChangeScope } from '@/lib/ai/ai-coach-plan-change-pure'
 import { loadSameWeekMidWeekCheckin } from '@/lib/ai/same-week-midweek'
-import { isPlaceholderWorkoutPlan, isUsableWorkoutPlan, workoutRevisionRejectReason } from '@/lib/plan-body-kind'
+import { recoverWorkoutPlanFromHistory } from '@/lib/recover-workout-plan'
 import { activatePlan, persistAiPlanDraft } from '@/lib/plans'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { OnboardingProfile } from '@/types/database'
@@ -780,22 +780,10 @@ export async function runPlannerTurn(input: {
     .maybeSingle()
 
   let active = (plan as ActivePlan | null) ?? null
-  if (
-    active?.workout_plan &&
-    !isPlaceholderWorkoutPlan(active.workout_plan) &&
-    workoutRevisionRejectReason(active.workout_plan)
-  ) {
-    const { data: history } = await admin
-      .from('plans')
-      .select('workout_plan, version')
-      .eq('client_id', input.clientId)
-      .order('version', { ascending: false })
-      .limit(20)
-    const recovered = (history ?? []).find(
-      (row) => typeof row.workout_plan === 'string' && isUsableWorkoutPlan(row.workout_plan)
-    )
-    if (recovered?.workout_plan) {
-      active = { ...active, workout_plan: recovered.workout_plan }
+  if (active) {
+    const recovered = await recoverWorkoutPlanFromHistory(admin, input.clientId, active.workout_plan)
+    if (recovered && recovered !== (active.workout_plan ?? '')) {
+      active = { ...active, workout_plan: recovered }
     }
   }
   const systemPrompt = [

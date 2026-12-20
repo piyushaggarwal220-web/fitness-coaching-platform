@@ -27,6 +27,7 @@ import { buildActionCoachInstructions, mergePlanForms } from '@/lib/coach/ai-act
 import { applyLifestyleGuidance } from '@/lib/lifestyle-guidance'
 import { encodePlanMeta, planMatchesCheckin } from '@/lib/plan-metadata'
 import { getNextPlanVersion } from '@/lib/plans'
+import { recoverWorkoutPlanFromHistory } from '@/lib/recover-workout-plan'
 import { sendNotification } from '@/lib/notifications/dispatcher'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { coachRequiresManualPlanDelivery } from '@/lib/coach-delivery-policy'
@@ -380,6 +381,9 @@ export async function generateWeeklyPlanDraft(input: {
       .maybeSingle()
 
     const active = (activePlan as Plan | null) ?? null
+    if (active) {
+      active.workout_plan = await recoverWorkoutPlanFromHistory(admin, input.clientId, active.workout_plan)
+    }
     const checkinTyped = checkin as Checkin
     const profileTyped = profile as OnboardingProfile
     const sameWeekMidWeek = await loadSameWeekMidWeekCheckin(admin, checkinTyped)

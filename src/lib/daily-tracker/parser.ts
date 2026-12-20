@@ -1,4 +1,5 @@
 import { resolvePlanDayMeta, WEEKDAY_PROGRAM_DAY } from '@/lib/plan-day-labels'
+import { isPlaceholderWorkoutPlan, workoutRevisionRejectReason } from '@/lib/plan-body-kind'
 import { resolvePlanSectionsFromPlan } from '@/lib/plan-section-parser'
 import type { OnboardingProfile, Plan } from '@/types/database'
 import type {
@@ -23,7 +24,7 @@ import { DEFAULT_WARMUP_EXERCISES, withTrackingMeta } from './exercise-utils'
 import { withDerivedSleepHours } from './sleep-duration'
 
 /** Bump when parser output shape/names change so today's tracker rebuilds without a manual tap. */
-export const TRACKER_PARSER_VERSION = 24
+export const TRACKER_PARSER_VERSION = 25
 
 const CARDIO_MOVEMENT =
   /\b(walk|walking|jog|jogging|run|running|bike|bicycle|cycling|cycle|row|rowing|elliptical|stair|cardio|liss|hiit|incline)\b/i
@@ -609,7 +610,8 @@ const PHASE_LABELS: Record<WorkoutExercisePhase, string> = {
 
 /** True when the day block is clearly a rest / off day (not a failed exercise parse). */
 function isExplicitRestDayText(text: string): boolean {
-  const normalized = text.replace(/\s+/g, ' ').trim().toLowerCase()
+  const raw = text.replace(/\r\n/g, '\n').trim()
+  const normalized = raw.replace(/\s+/g, ' ').trim().toLowerCase()
   if (!normalized) return true
   if (/\b(rest\s*day|full\s*rest|active\s*recovery|off\s*day|recovery\s*day)\b/i.test(normalized)) {
     return true
@@ -627,8 +629,10 @@ function isExplicitRestDayText(text: string): boolean {
     return false
   }
   // Empty-ish body after stripping the day header → treat as rest.
-  const withoutHeader = normalized
+  // Keep newlines so a meal-note body is not erased with the day title.
+  const withoutHeader = raw
     .replace(/^(?:day\s*\d+|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b[^\n]*/i, '')
+    .replace(/\s+/g, ' ')
     .trim()
   return withoutHeader.length < 8
 }
@@ -1930,7 +1934,11 @@ export function buildTrackerSnapshot(
 
   const { meals, dietDays } = parseMeals(sections.diet)
   for (const meal of meals) items.push(meal)
-  const { workouts, workoutDays } = parseWorkouts(sections.workout)
+  const workoutSource =
+    isPlaceholderWorkoutPlan(sections.workout) || !workoutRevisionRejectReason(sections.workout)
+      ? sections.workout
+      : ''
+  const { workouts, workoutDays } = parseWorkouts(workoutSource)
   for (const workout of workouts) items.push(workout)
   for (const cardio of parseCardio(sections.cardio)) items.push(cardio)
   for (const supp of parseSupplements(sections.supplements)) items.push(supp)

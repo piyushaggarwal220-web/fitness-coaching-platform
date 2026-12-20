@@ -19,6 +19,7 @@ import {
   validatePlanForm,
 } from '@/lib/plans'
 import { publishPlanViaApi } from '@/lib/coach/publish-plan-client'
+import { saveLivePlanViaApi } from '@/lib/coach/save-plan-client'
 import { prepareCoachNotesForSave } from '@/lib/plan-metadata';
 import { prepareNutritionPlanForSave, parseHeaderCalories } from '@/lib/ai/nutrition-macro-sync';
 import { resolveDietFloorKcal } from '@/lib/ai/plan-quality-rules';
@@ -175,19 +176,34 @@ export default function CoachPlanDetailPage() {
         })
       : null;
 
-    const { error: updateError } = await supabase
-      .from('plans')
-      .update({
-        title: form.title.trim(),
-        phase: form.phase.trim() || null,
-        workout_plan: form.workout_plan.trim() || null,
-        nutrition_plan: syncedNutrition,
-        cardio_plan: form.cardio_plan.trim() || null,
-        supplement_plan: form.supplement_plan.trim() || null,
-        coach_notes: prepareCoachNotesForSave(form.coach_notes, plan),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', plan.id);
+    const payload = {
+      title: form.title.trim(),
+      phase: form.phase.trim() || null,
+      workout_plan: form.workout_plan.trim() || null,
+      nutrition_plan: syncedNutrition,
+      cardio_plan: form.cardio_plan.trim() || null,
+      supplement_plan: form.supplement_plan.trim() || null,
+      coach_notes: prepareCoachNotesForSave(form.coach_notes, plan),
+    };
+
+    let updateError: { message: string } | null = null;
+    if (plan.active) {
+      const saved = await saveLivePlanViaApi({
+        clientId: plan.client_id,
+        planId: plan.id,
+        ...payload,
+      });
+      if (!saved.ok) updateError = { message: saved.error };
+    } else {
+      const result = await supabase
+        .from('plans')
+        .update({
+          ...payload,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', plan.id);
+      updateError = result.error;
+    }
 
     if (updateError) {
       setError(updateError.message);
