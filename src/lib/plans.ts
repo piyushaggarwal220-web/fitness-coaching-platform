@@ -14,7 +14,11 @@ import {
   parsePlanMeta,
   prepareCoachNotesForPublish,
 } from '@/lib/plan-metadata'
-import { nutritionRevisionRejectReason } from '@/lib/plan-body-kind'
+import {
+  isPlaceholderWorkoutPlan,
+  nutritionRevisionRejectReason,
+  workoutRevisionRejectReason,
+} from '@/lib/plan-body-kind'
 import type { Plan, PlanFormData } from '@/types/database'
 
 export const INITIAL_PLAN_FORM: PlanFormData = {
@@ -161,6 +165,18 @@ export async function activatePlan(
       return {
         error:
           'Cannot deliver plan: the diet chart is a question or incomplete. Fix the full Day 1–7 meals before delivering.',
+      }
+    }
+  }
+
+  const workoutText = fullPlan.workout_plan?.trim() ?? ''
+  if (workoutText && !isPlaceholderWorkoutPlan(workoutText)) {
+    const badWorkout = workoutRevisionRejectReason(workoutText)
+    const { countParsedWorkoutExercises } = await import('@/lib/daily-tracker/parser')
+    if (badWorkout || countParsedWorkoutExercises(workoutText) === 0) {
+      return {
+        error:
+          'Cannot deliver plan: the workout has no training sessions. Restore a real training week before delivering.',
       }
     }
   }

@@ -8,6 +8,7 @@ import { editedSectionMismatch, sectionsToEdit } from '../src/lib/coach-chat-pla
 import {
   looksLikePlanClarifyingReply,
   nutritionRevisionRejectReason,
+  workoutRevisionRejectReason,
 } from '../src/lib/plan-body-kind'
 
 function pass(label: string) {
@@ -108,21 +109,68 @@ pass('keyword fallback sends training requests to the workout')
 // Guard: meal text can never be published as the workout.
 assert.match(
   editedSectionMismatch({ nutritionText: mealText, workoutText: mealText, editedNutrition: true, editedWorkout: true }) ?? '',
-  /workout edit came back as meal text/
+  /no training sessions/
 )
 pass('blocks publishing when the workout edit came back as meal text')
 
-// Guard only applies to sections that were actually edited.
-assert.equal(
+const mealNotesWorkout = [
+  'Day 1 (Monday)',
+  '',
+  'Existing meals, quantities, training, running, steps, and schedule remain unchanged.',
+  '',
+  'Day 2 (Tuesday)',
+  '',
+  '5:00 a.m. Breakfast: Portable omelette sandwich prepared at home.',
+  '1:00 p.m. Office snack: Fruit and yogurt.',
+  '4:00 p.m. Lunch: Main lunch after returning home.',
+  '',
+  'Day 3 (Wednesday)',
+  '',
+  '5:00 a.m. Breakfast: Portable overnight oats with protein prepared at home.',
+  '',
+  'Day 4 (Thursday)',
+  '',
+  'Existing meals, quantities, training, running, steps, and schedule remain unchanged.',
+  '',
+  'Day 5 (Friday)',
+  '',
+  '5:00 a.m. Breakfast: Portable oats with a protein source prepared at home.',
+  '',
+  'Day 6 (Saturday)',
+  '',
+  'Existing meals, quantities, training, running, steps, and schedule remain unchanged.',
+  '',
+  'Day 7 (Sunday)',
+  '',
+  'Existing meals, quantities, training, running, steps, and schedule remain unchanged.',
+].join('\n')
+
+assert.match(workoutRevisionRejectReason(mealNotesWorkout) ?? '', /meal text|no training sessions/i)
+assert.match(
   editedSectionMismatch({
     nutritionText: mealText,
-    workoutText: mealText,
+    workoutText: mealNotesWorkout,
     editedNutrition: true,
     editedWorkout: false,
-  }),
-  null
+  }) ?? '',
+  /no training sessions/
 )
-pass('an untouched workout is not checked')
+pass('an untouched broken workout cannot be copied onto the next plan (Abishek rest-week regression)')
+
+assert.equal(workoutRevisionRejectReason('N/A'), null)
+pass('diet-only digital plans may keep an N/A workout')
+
+const mixedLiveWorkout = [
+  'Kshitij, this plan uses six focused gym sessions.',
+  '',
+  'Breakfast can be muesli with milk or yogurt and a banana.',
+  '',
+  'Day 1 (Monday): Push',
+  'Main Workout:',
+  'Bench Press: 3 sets x 8 reps',
+].join('\n')
+assert.equal(workoutRevisionRejectReason(mixedLiveWorkout), null)
+pass('a real training week with a short meal note is still a workout')
 
 // Good plans pass.
 assert.equal(
@@ -158,6 +206,8 @@ pass('blocks publishing an incomplete diet without Day 1–7')
 // Final delivery gate (activatePlan) uses the same reject helper.
 assert.equal(nutritionRevisionRejectReason(mealText), null)
 assert.match(nutritionRevisionRejectReason(clarifyingDiet) ?? '', /clarifying question/i)
-pass('activatePlan helper rejects clarifying diets and accepts real charts')
+assert.equal(workoutRevisionRejectReason(workoutText), null)
+assert.match(workoutRevisionRejectReason(mealNotesWorkout) ?? '', /meal text|no training sessions/i)
+pass('activatePlan helper rejects clarifying diets, rest-week workouts, and accepts real charts')
 
 console.log('\nAll coach chat publish checks passed.')

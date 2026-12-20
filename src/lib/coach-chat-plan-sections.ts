@@ -1,7 +1,11 @@
 /**
  * Which plan sections a coach-chat edit may rewrite. Pure, so it can be tested without the DB or the model.
  */
-import { classifyPlanText, nutritionRevisionRejectReason } from '@/lib/plan-body-kind'
+import {
+  classifyPlanText,
+  nutritionRevisionRejectReason,
+  workoutRevisionRejectReason,
+} from '@/lib/plan-body-kind'
 
 export const WORKOUT_REQUEST_TERMS =
   /\b(workout|training|exercises?|sets?|reps?|lifts?|squats?|deadlifts?|press(?:es)?|rows?|sessions?|gym|split|day \d)\b/i
@@ -29,6 +33,12 @@ export function editedSectionMismatch(input: {
   editedNutrition: boolean
   editedWorkout: boolean
 }): string | null {
+  if (input.workoutText != null) {
+    const badWorkout = workoutRevisionRejectReason(input.workoutText)
+    if (badWorkout) {
+      return 'The workout has no training sessions, so nothing was published. Restore a real training week before delivering.'
+    }
+  }
   if (input.editedWorkout && input.workoutText != null && ['diet', 'mixed'].includes(classifyPlanText(input.workoutText))) {
     return 'The workout edit came back as meal text, so nothing was published. Try again or edit the workout by hand.'
   }

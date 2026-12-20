@@ -27,7 +27,7 @@ import { usesHumanCoach } from '@/lib/coach-service'
 import { digitalPlanSections, isDigitalPlanSlug } from '@/lib/payments/plans'
 import { clientFacingDietPlanText } from '@/lib/ai/nutrition-macro-sync'
 import { splitStepsAndCardioPlan } from '@/lib/cardio-plan-display'
-import { classifyPlanText } from '@/lib/plan-body-kind';
+import { classifyPlanText, workoutRevisionRejectReason } from '@/lib/plan-body-kind';
 import { resolvePlanSectionsFromPlan } from '@/lib/plan-section-parser';
 import { authenticateClient } from '@/lib/onboarding';
 import { createClient } from '@/lib/supabase/client';
@@ -205,6 +205,7 @@ export default function ClientPlanPage() {
     (rawWorkout &&
     rawWorkoutKind !== 'diet' &&
     rawWorkoutKind !== 'mixed' &&
+    !workoutRevisionRejectReason(rawWorkout) &&
     !/^(n\/?a|pending|workout plan pending|unchanged this week|not provided|none specified)$/i.test(rawWorkout)
       ? rawWorkout
       : '')

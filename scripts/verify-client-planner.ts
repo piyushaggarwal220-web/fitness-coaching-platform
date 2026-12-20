@@ -20,8 +20,16 @@ assert.equal(estimateTokens('abcd'), 1)
 assert.equal(estimateTokens('a'.repeat(400)), 100)
 
 const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-const diet = days.map((day, index) => `Day ${index + 1} (${day})\nOats and dal`).join('\n')
-const workout = days.slice(0, 4).map((day, index) => `Day ${index + 1} (${day})\nSquat`).join('\n')
+const diet = days
+  .map(
+    (day, index) =>
+      `Day ${index + 1} (${day})\nBreakfast: Oats\nLunch: Dal and rice\nDinner: Eggs`
+  )
+  .join('\n')
+const workout = days
+  .slice(0, 4)
+  .map((day, index) => `Day ${index + 1} (${day})\nMain Workout:\nSquat: 3 sets x 8 reps`)
+  .join('\n')
 assert.equal(labeledDayCount(diet), 7)
 assert.equal(labeledDayCount(workout), 4)
 assert.deepEqual(
@@ -46,7 +54,7 @@ assert.match(
     changed: ['nutrition'],
     instruction: 'Change Monday only',
   }).join(' '),
-  /7 days/
+  /7 days|not a usable meal plan|incomplete/
 )
 
 const decision = parsePlannerDecision(

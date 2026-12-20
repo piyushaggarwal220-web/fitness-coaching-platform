@@ -16,6 +16,8 @@ import {
   workoutWithholdsTraining,
 } from '@/lib/ai/medical-plan-constraints'
 import { resolveWorkoutEnvironment } from '@/lib/ai/workout-prompt-selection'
+import { countParsedWorkoutExercises } from '@/lib/daily-tracker/parser'
+import { workoutRevisionRejectReason } from '@/lib/plan-body-kind'
 import type { OnboardingProfile, PlanFormData } from '@/types/database'
 
 export type PlanRecheckResult = {
@@ -169,6 +171,16 @@ export async function recheckInitialPlan(input: {
     }
   }
 
+  const badWorkout = workoutRevisionRejectReason(workout)
+  if (badWorkout || countParsedWorkoutExercises(workout) === 0) {
+    return {
+      pass: false,
+      fixes: [
+        badWorkout ??
+          'Workout has no trackable exercises. Write each training day with Main Workout and sets x reps.',
+      ],
+    }
+  }
   if (workoutWithholdsTraining(workout)) {
     return {
       pass: false,

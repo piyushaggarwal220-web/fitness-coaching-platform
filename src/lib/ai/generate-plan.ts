@@ -49,7 +49,8 @@ import { formatCalorieGuidanceBlock, resolveClientCalorieTargets } from '@/lib/a
 import { assessDietFollowsRequest } from '@/lib/ai/diet-update-check'
 import { combineCheckinFreeText } from '@/lib/ai/same-week-midweek'
 import { assessWorkoutStructure } from '@/lib/ai/workout-structure'
-import { classifyPlanText } from '@/lib/plan-body-kind'
+import { classifyPlanText, workoutRevisionRejectReason } from '@/lib/plan-body-kind'
+import { countParsedWorkoutExercises } from '@/lib/daily-tracker/parser'
 import { SAFE_RATE_OF_CHANGE_RULE } from '@/lib/ai/safe-change-policy'
 import {
   DAY_HEADER_PROMPT_RULES,
@@ -1067,6 +1068,18 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
           })
           continue
         }
+      }
+      const badWorkout = workoutRevisionRejectReason(prose)
+      if (badWorkout || countParsedWorkoutExercises(prose) === 0) {
+        lastValidationError =
+          badWorkout ??
+          'This workout has no trackable exercises. Write each training day with Main Workout and sets x reps.'
+        completenessHint = buildDiagnoseHint({
+          attempt: attempt + 1,
+          stage: 'completeness',
+          reason: lastValidationError,
+        })
+        continue
       }
       if (workoutWithholdsTraining(prose)) {
         lastValidationError =

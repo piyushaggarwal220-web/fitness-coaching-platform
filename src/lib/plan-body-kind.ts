@@ -213,6 +213,43 @@ export function looksLikePlanClarifyingReply(text: string | null | undefined): b
   )
 }
 
+const PLACEHOLDER_WORKOUT =
+  /^(n\/?a|none|not provided|pending|workout plan pending|unchanged this week|none specified)$/i
+
+/** Diet-only digital plans store N/A here. That is not a broken training week. */
+export function isPlaceholderWorkoutPlan(text: string | null | undefined): boolean {
+  const value = text?.trim() ?? ''
+  return !value || PLACEHOLDER_WORKOUT.test(value)
+}
+
+/** A stored workout that can be copied onto the next published plan. */
+export function isUsableWorkoutPlan(text: string | null | undefined): boolean {
+  return !isPlaceholderWorkoutPlan(text) && workoutRevisionRejectReason(text) == null
+}
+
+/**
+ * Reject meal notes, chat replies, and rest-only text before they replace a real workout.
+ * Empty / N/A stays allowed so diet-only digital plans can still deliver.
+ */
+export function workoutRevisionRejectReason(text: string | null | undefined): string | null {
+  const value = text?.trim() ?? ''
+  if (isPlaceholderWorkoutPlan(value)) return null
+
+  const hasSets = /\d+\s*sets?\s*[x×]/i.test(value) || /\b\d+\s*[x×]\s*\d+\b/.test(value)
+  const hasMain = /main workout\s*:/i.test(value)
+  // Some live weeks keep a short nutrition note above real sessions. Session markers win.
+  if (hasSets || hasMain) return null
+
+  const kind = classifyPlanText(value)
+  if (kind === 'diet' || kind === 'mixed') {
+    return 'This workout is meal text. Write training days with Warm-up, Main Workout, and sets x reps.'
+  }
+  if (looksLikePlanClarifyingReply(value)) {
+    return 'This workout rewrite is a clarifying question or chat reply. Write the full training week instead.'
+  }
+  return 'This workout has no training sessions. Write each training day with Main Workout and sets x reps. Do not publish meal notes or a rest-only week as the workout.'
+}
+
 /** Reject empty, chatty, or incomplete diet rewrites before they replace a real chart. */
 export function nutritionRevisionRejectReason(text: string | null | undefined): string | null {
   const value = text?.trim() ?? ''
@@ -258,12 +295,18 @@ export function sectionTextMismatch(
     }
     if (kind === 'mixed') {
       const parts = partitionPlanText(text)
-      if (classifyPlanText(parts.workout) === 'workout') return { text: parts.workout }
+      if (classifyPlanText(parts.workout) === 'workout') {
+        const reject = workoutRevisionRejectReason(parts.workout)
+        if (reject) return { error: reject }
+        return { text: parts.workout }
+      }
       return {
         error:
           'This rewrite mixes meals into the workout. Write the training sessions only, with sets x reps.',
       }
     }
+    const reject = workoutRevisionRejectReason(text)
+    if (reject) return { error: reject }
     return { text }
   }
 

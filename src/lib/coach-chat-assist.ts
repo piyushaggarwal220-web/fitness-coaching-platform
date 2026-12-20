@@ -5,6 +5,7 @@ import { buildCoachEditDietProfilePatch } from '@/lib/ai/diet-preference-guard'
 import { editPlanSection } from '@/lib/ai/edit-plan-section'
 import { generateOpenAIResponse } from '@/lib/ai/openai'
 import { editedSectionMismatch, sectionsToEdit } from '@/lib/coach-chat-plan-sections'
+import { isPlaceholderWorkoutPlan, isUsableWorkoutPlan, workoutRevisionRejectReason } from '@/lib/plan-body-kind'
 import { activatePlan, getNextPlanVersion } from '@/lib/plans'
 import type { OnboardingProfile, Plan } from '@/types/database'
 
@@ -324,7 +325,20 @@ export async function publishPlanFromCoachChat(
     ? await editPlanSection({ section: 'workout', currentText: active.workout_plan ?? '', ...shared })
     : null
   const nutritionText = nutrition?.revisedText ?? active.nutrition_plan ?? ''
-  const workoutText = workout?.revisedText ?? active.workout_plan ?? ''
+  let workoutText = workout?.revisedText ?? active.workout_plan ?? ''
+  // A diet-only publish must not copy a broken workout (meal notes / chat text) forward.
+  if (!isPlaceholderWorkoutPlan(workoutText) && workoutRevisionRejectReason(workoutText)) {
+    const { data: history } = await admin
+      .from('plans')
+      .select('workout_plan, version')
+      .eq('client_id', input.clientId)
+      .order('version', { ascending: false })
+      .limit(20)
+    const recovered = (history ?? []).find(
+      (row) => typeof row.workout_plan === 'string' && isUsableWorkoutPlan(row.workout_plan)
+    )
+    if (recovered?.workout_plan) workoutText = recovered.workout_plan
+  }
 
   // Refuse to publish a plan whose sections hold the wrong kind of text.
   const mismatch = editedSectionMismatch({

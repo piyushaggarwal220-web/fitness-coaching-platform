@@ -3,7 +3,7 @@ import { hasElevatedCardioLine } from '@/lib/ai/cardio-tiers'
 import { assessDietFollowsRequest } from '@/lib/ai/diet-update-check'
 import { extractPlanDayLabels } from '@/lib/ai/plan-completeness'
 import { assessWorkoutStructure } from '@/lib/ai/workout-structure'
-import { classifyPlanText, nutritionRevisionRejectReason } from '@/lib/plan-body-kind'
+import { classifyPlanText, nutritionRevisionRejectReason, workoutRevisionRejectReason } from '@/lib/plan-body-kind'
 
 /** Working memory for one client's planner chat. */
 export const PLANNER_CONTEXT_TOKENS = 128_000
@@ -298,6 +298,10 @@ export function crosscheckPlannerSections(input: {
       input.previousNutrition
     )
     if (dietMiss) errors.push(dietMiss)
+  }
+  const badWorkout = workoutRevisionRejectReason(input.workout)
+  if (badWorkout) {
+    errors.push(badWorkout)
   }
   if (input.changed.includes('workout')) {
     if (classifyPlanText(input.workout) === 'diet') {
