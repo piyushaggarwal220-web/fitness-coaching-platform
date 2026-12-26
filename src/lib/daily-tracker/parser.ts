@@ -1,5 +1,6 @@
 import { resolvePlanDayMeta, WEEKDAY_PROGRAM_DAY } from '@/lib/plan-day-labels'
 import { isPlaceholderWorkoutPlan, workoutRevisionRejectReason } from '@/lib/plan-body-kind'
+import { exerciseKey } from '@/lib/ai/workout-tidy'
 import { resolvePlanSectionsFromPlan } from '@/lib/plan-section-parser'
 import type { OnboardingProfile, Plan } from '@/types/database'
 import type {
@@ -1540,31 +1541,22 @@ function looksLikeWorkingLiftInWarmup(ex: TrackerExerciseItem): boolean {
   )
 }
 
-function exerciseIdentity(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\b(barbell|dumbbell|machine|cable|smith|resistance|band|kettlebell|ez|flat|seated|standing)\b/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
 /** A warm-up groove set of a lift that is already in the main work is not a second exercise. */
 function dropRepeatedExerciseNames(phaseBuckets: Map<WorkoutExercisePhase, TrackerExerciseItem[]>) {
   const mainNames = new Set(
-    (phaseBuckets.get('main') ?? []).map((exercise) => exerciseIdentity(exercise.name)).filter(Boolean)
+    (phaseBuckets.get('main') ?? []).map((exercise) => exerciseKey(exercise.name)).filter(Boolean)
   )
   for (const phase of ['warmup', 'mobility', 'finisher', 'cooldown'] as const) {
     const list = phaseBuckets.get(phase)
     if (!list) continue
-    const kept = list.filter((exercise) => !mainNames.has(exerciseIdentity(exercise.name)))
+    const kept = list.filter((exercise) => !mainNames.has(exerciseKey(exercise.name)))
     if (kept.length > 0) phaseBuckets.set(phase, kept)
     else phaseBuckets.delete(phase)
   }
   const main = phaseBuckets.get('main') ?? []
   const seen = new Set<string>()
   const uniqueMain = main.filter((exercise) => {
-    const key = exerciseIdentity(exercise.name)
+    const key = exerciseKey(exercise.name)
     if (!key || seen.has(key)) return false
     seen.add(key)
     return true

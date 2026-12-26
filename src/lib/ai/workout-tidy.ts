@@ -21,22 +21,46 @@ const STAYS_ON_ANY_DAY =
 
 type DayRegion = 'upper' | 'lower' | null
 
-function exerciseName(raw: string): string {
-  return raw
+const IMPLEMENT = /\b(barbell|dumbbell|cable|smith|band|kettlebell|ez)\b/g
+
+/**
+ * Same key means the same exercise. The implement is part of it: a cable curl and a
+ * barbell curl are two exercises, and hiding one drops real work from the client's day.
+ */
+export function exerciseKey(raw: string): string {
+  const words = raw
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\b(barbell|dumbbell|machine|cable|smith|resistance|band|kettlebell|ez|flat|seated|standing)\b/g, ' ')
+    .replace(/\b(dumbbell|barbell|cable|band|kettlebell)s\b/g, '$1')
+  const implement = [...new Set(words.match(IMPLEMENT) ?? [])].sort().join('+')
+  const base = words
+    .replace(IMPLEMENT, ' ')
+    .replace(/\b(machine|resistance|flat)\b/g, ' ')
+    // Seated and standing calf raises train different muscles. Elsewhere it is only posture.
+    .replace(/\b(seated|standing)\b/g, /\bcalf\b/.test(words) ? '$1' : ' ')
     .replace(/\s+/g, ' ')
     .trim()
+  return base ? `${implement}|${base}` : ''
 }
 
+const FULL_BODY_TITLE = /\b(?:full|whole|total)[\s-]*body\b/
+const LOWER_TITLE_WORD =
+  /\b(lower|legs?|quads?|quadriceps|hamstrings?|glutes?|calf|calves|squats?|hinges?|deadlifts?|lunges?|hips?|thighs?|knees?|unilateral|posterior chain)\b/
+const UPPER_TITLE_WORD =
+  /\b(upper|chest|push|pull|back|shoulders?|arms?|biceps?|triceps?|delts?|deltoids?|posture|vertical|lats?|pecs?|v[\s-]*taper|press|bench|rows?)\b/
+
+/** A region only when the title names one. "Squat and Chest" or "Full Body" keeps everything. */
 function dayRegion(header: string): DayRegion {
   const text = header.toLowerCase()
-  const lower = /\b(lower|legs?)\b/.test(text)
-  const upper = /\b(upper|chest|push|pull|back|shoulder|arms?)\b/.test(text)
-  if (lower && !upper) return 'lower'
-  if (upper && !lower) return 'upper'
+  if (FULL_BODY_TITLE.test(text)) return null
+  if (/\b(lower|legs?)\b/.test(text) && !UPPER_TITLE_WORD.test(text)) return 'lower'
+  if (/\b(upper|chest|push|pull|back|shoulder|arms?)\b/.test(text) && !LOWER_TITLE_WORD.test(text)) return 'upper'
   return null
+}
+
+/** A deadlift or Romanian deadlift is normal back work, so a pull or back day keeps it. */
+function keepsHinge(header: string, line: string): boolean {
+  return /\b(pull|back)\b/i.test(header) && /\b(deadlift|romanian|rdl)\b/i.test(line)
 }
 
 function lineRegion(line: string): DayRegion {
@@ -72,8 +96,8 @@ function tidyDay(block: string): string {
       continue
     }
     const regionOfLine = lineRegion(line)
-    if (region && regionOfLine && regionOfLine !== region) continue
-    const name = exerciseName(match[1] ?? match[3] ?? '')
+    if (region && regionOfLine && regionOfLine !== region && !keepsHinge(header, line)) continue
+    const name = exerciseKey(match[1] ?? match[3] ?? '')
     const sets = Number(match[2] ?? match[4])
     if (!name) {
       kept.push(line)

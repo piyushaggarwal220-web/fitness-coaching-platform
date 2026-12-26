@@ -1,5 +1,7 @@
 import { tidyWorkoutPlanText } from '../src/lib/ai/workout-tidy'
+import { buildTrackerSnapshot } from '../src/lib/daily-tracker/parser'
 import { resolvePlanSections } from '../src/lib/plan-section-parser'
+import type { Plan } from '../src/types/database'
 import { normalizeAiPlanProse } from '../src/lib/ai/plan-format'
 
 let failed = 0
@@ -221,6 +223,40 @@ assert('leg day does not keep a chest press', !/bench/i.test(repeated.split('Day
 assert('leg day keeps the leg work', /leg press/i.test(repeated) && /hamstring curl/i.test(repeated))
 assert('upper day lists bench once', (repeated.split('Day 2')[1] ?? '').match(/bench press/gi)?.length === 1)
 assert('upper day does not keep a leg press', !/leg press/i.test(repeated.split('Day 2')[1] ?? ''))
+
+/** Main lifts the client sees on day one, through the same path as My Plan and the tracker. */
+function shownMain(title: string, lifts: string[]): string[] {
+  const plan = {
+    id: 'p',
+    version: 1,
+    title: 't',
+    nutrition_plan: '',
+    workout_plan: `Day 1 (Monday): ${title}\nWarm-up:\nTreadmill Walk: 1 set x 5 minutes\nMain Workout:\n${lifts.map((l) => `${l}: 3 sets x 10 reps`).join('\n')}\nPost-Workout:\nChest Stretch: 1 set x 30 seconds`,
+    cardio_plan: '',
+    supplement_plan: '',
+    coach_notes: '',
+    updated_at: '',
+  } as unknown as Plan
+  const workout = buildTrackerSnapshot(plan).items.find((item) => item.type === 'workout')
+  if (workout?.type !== 'workout') return []
+  return workout.phases.filter((phase) => phase.phase === 'main').flatMap((phase) => phase.exercises.map((e) => e.name))
+}
+const showsAll = (title: string, lifts: string[]) => {
+  const shown = shownMain(title, lifts)
+  return lifts.length === shown.length && lifts.every((lift) => shown.includes(lift))
+}
+assert('legs and shoulders day keeps both', showsAll('Legs and Shoulders', ['Leg Press', 'Shoulder Press Machine', 'Lateral Raise', 'Rear Delt Fly']))
+assert('squat and chest day keeps both', showsAll('Squat and Chest Foundation', ['Barbell Back Squat', 'Dumbbell Bench Press', 'Leg Extension']))
+assert('posterior chain and arms day keeps both', showsAll('Posterior Chain and Arms', ['Glute Bridge', 'Barbell Curl', 'Leg Curl']))
+assert('full body pull day keeps everything', showsAll('Full Body Pull Focus', ['Goblet Squat', 'Lat Pulldown', 'Barbell Curl']))
+assert('pull day keeps the deadlift', showsAll('Back and Biceps', ['Barbell Deadlift', 'Lat Pulldown', 'Hammer Curl']))
+assert('barbell and dumbbell bench are two exercises', showsAll('Chest and Triceps', ['Barbell Bench Press', 'Dumbbell Bench Press', 'Triceps Pushdown']))
+assert('cable, barbell and band rows are three exercises', showsAll('Pull', ['Barbell Row', 'Cable Row', 'Resistance Band Row']))
+assert('seated and standing calf raises are two exercises', showsAll('Legs', ['Leg Press', 'Seated Calf Raise', 'Standing Calf Raise']))
+assert('the same lift written twice shows once', shownMain('Push', ['Dumbbell Bench Press', 'Flat Dumbbell Bench Press', 'Triceps Pushdown']).length === 2)
+assert('machine in the name is not a second lift', shownMain('Pull', ['Lat Pulldown', 'Machine Lat Pulldown', 'Barbell Row']).length === 2)
+assert('a pure leg day still drops chest', !shownMain('Legs', ['Leg Press', 'Leg Curl', 'Dumbbell Bench Press']).includes('Dumbbell Bench Press'))
+assert('a pull day still drops squats', !shownMain('Pull', ['Lat Pulldown', 'Barbell Row', 'Goblet Squat']).includes('Goblet Squat'))
 
 const dietInWorkout = resolvePlanSections({
   nutrition_plan: `Calories: 1970
