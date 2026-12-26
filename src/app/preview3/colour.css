@@ -1096,6 +1096,17 @@ button.lx3-offer { width: 100%; }
   padding: 36px 16px 40px;
 }
 
+.lx3-store .lx10-price-why {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 0 20px 8px;
+  text-align: center;
+  color: #f5f5f4;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
 .lx3-store .lx3-voices-note {
   margin: 8px auto 0;
   max-width: 28rem;
@@ -1132,7 +1143,9 @@ button.lx3-offer { width: 100%; }
 
 .lx3-store .lx3-swipe figure {
   position: relative;
+  display: flex;
   flex: 0 0 100%;
+  flex-direction: column;
   margin: 0;
   scroll-snap-align: start;
   scroll-snap-stop: always;
@@ -1147,12 +1160,18 @@ button.lx3-offer { width: 100%; }
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 1024 / 682;
+  object-fit: contain;
+  object-position: center;
+  background: #111;
 }
 
 .lx3-store .lx3-swipe figcaption {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: 3px;
+  min-height: 98px;
   padding: 14px 16px 16px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   background: #1c1917;
@@ -1167,10 +1186,12 @@ button.lx3-offer { width: 100%; }
 }
 
 .lx3-store .lx3-swipe figcaption span {
+  min-width: 0;
   color: #d6d3d1;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .lx3-store .lx3-voices-count {

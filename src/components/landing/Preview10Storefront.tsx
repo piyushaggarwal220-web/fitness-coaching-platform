@@ -456,9 +456,12 @@ function ResultSwipe() {
     const fit = () => {
       const next = nearestIndex()
       setIndex((current) => (current === next ? current : next))
-      const card = el.children[next] as HTMLElement | undefined
-      if (!card) return
-      const height = `${card.offsetHeight}px`
+      const heightPx = Math.max(
+        0,
+        ...Array.from(el.children, (node) => (node as HTMLElement).offsetHeight),
+      )
+      if (!heightPx) return
+      const height = `${heightPx}px`
       if (el.style.height !== height) el.style.height = height
     }
     fit()
@@ -767,6 +770,12 @@ export function Preview10Storefront({ coaches }: { coaches: StorefrontCoach[] })
         </div>
       </section>
 
+      <ResultSwipe />
+
+      <p className="lx10-price-why">
+        Prices are so low right now because we are new and trying to make a name for ourselves.
+      </p>
+
       <section className="lx3-plans" id="plans" aria-label="Plans">
         <div className="lx3-stack">
           {PLANS.map((plan) => (
@@ -816,7 +825,6 @@ export function Preview10Storefront({ coaches }: { coaches: StorefrontCoach[] })
         </div>
       </section>
 
-      <ResultSwipe />
       <TalkToCoach />
 
       <section className="lx3-truth" id="truth" aria-labelledby="lx3-truth-title">

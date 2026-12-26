@@ -6,10 +6,15 @@ import { CheckoutFunnelLink } from '@/components/analytics/CheckoutFunnelLink'
 import { AnimatedTransformations } from '@/components/landing/AnimatedTransformations'
 import { InstantFitnessQuiz } from '@/components/landing/InstantFitnessQuiz'
 import { PreviewAdCapture } from '@/components/studio/PreviewAdCapture'
-import { PREVIEW3_DROPOFF_SECTIONS, PREVIEW4_AD_PATH } from '@/lib/analytics/ad-landing'
+import {
+  PREVIEW3_DROPOFF_SECTIONS,
+  PREVIEW4_AD_PATH,
+  PREVIEW11_AD_PATH,
+  previewAdFunnelSource,
+} from '@/lib/analytics/ad-landing'
 import { COACHING_PLANS, type CoachingPlanSlug } from '@/lib/payments/plans'
 
-const LANDING = PREVIEW4_AD_PATH
+type ColourLandingPath = typeof PREVIEW4_AD_PATH | typeof PREVIEW11_AD_PATH
 
 type StorefrontCoach = {
   key: 'piyush' | 'rakshit'
@@ -147,10 +152,14 @@ const FAQ = [
 function PlanLink({
   plan,
   className,
+  landingPath,
+  source,
   children,
 }: {
   plan: PlanCard
   className: string
+  landingPath: ColourLandingPath
+  source: string
   children: ReactNode
 }) {
   const catalog = COACHING_PLANS[plan.slug]
@@ -159,8 +168,8 @@ function PlanLink({
       plan={plan.slug}
       planName={catalog.name}
       value={catalog.amountPaise / 100}
-      source="preview4"
-      landingPath={LANDING}
+      source={source}
+      landingPath={landingPath}
       className={className}
     >
       {children}
@@ -180,9 +189,17 @@ function Stamp() {
   )
 }
 
-export function ColourStorefront({ coaches }: { coaches: StorefrontCoach[] }) {
+export function ColourStorefront({
+  coaches,
+  landingPath = PREVIEW4_AD_PATH,
+}: {
+  coaches: StorefrontCoach[]
+  landingPath?: ColourLandingPath
+}) {
   const [sticky, setSticky] = useState(false)
   const athletic = PLANS[2]
+  const funnelSource = previewAdFunnelSource(landingPath)
+  const viewKey = landingPath === PREVIEW11_AD_PATH ? 'lx_preview11_view' : 'lx_preview4_view'
 
   useEffect(() => {
     const onScroll = () => {
@@ -208,10 +225,10 @@ export function ColourStorefront({ coaches }: { coaches: StorefrontCoach[] }) {
   return (
     <div className="lx3">
       <PreviewAdCapture
-        path={LANDING}
+        path={landingPath}
         sections={PREVIEW3_DROPOFF_SECTIONS}
-        funnelSource="preview4"
-        viewKey="lx_preview4_view"
+        funnelSource={funnelSource}
+        viewKey={viewKey}
       />
 
       <section className="lx3-hero" id="top" aria-labelledby="lx3-title">
@@ -225,7 +242,7 @@ export function ColourStorefront({ coaches }: { coaches: StorefrontCoach[] }) {
             </h1>
             <div className="lx3-offers" aria-label="Choose a plan">
               {PLANS.map((plan) => (
-                <PlanLink key={plan.slug} plan={plan} className={`lx3-offer lx3-offer-${plan.tone}`}>
+                <PlanLink key={plan.slug} plan={plan} landingPath={landingPath} source={funnelSource} className={`lx3-offer lx3-offer-${plan.tone}`}>
                   <span>
                     {plan.tag === 'Most popular' ? <em>Most popular</em> : null}
                     {plan.chip}
@@ -314,7 +331,7 @@ export function ColourStorefront({ coaches }: { coaches: StorefrontCoach[] }) {
                   </ul>
                 </div>
               ) : null}
-              <PlanLink plan={plan} className="lx3-cta">
+              <PlanLink plan={plan} landingPath={landingPath} source={funnelSource} className="lx3-cta">
                 {plan.cta}
               </PlanLink>
             </article>
@@ -428,7 +445,7 @@ export function ColourStorefront({ coaches }: { coaches: StorefrontCoach[] }) {
         </div>
         <div className="lx3-close-actions">
           {PLANS.map((plan) => (
-            <PlanLink key={plan.slug} plan={plan} className={`lx3-close-btn lx3-close-${plan.tone}`}>
+            <PlanLink key={plan.slug} plan={plan} landingPath={landingPath} source={funnelSource} className={`lx3-close-btn lx3-close-${plan.tone}`}>
               {plan.tone === 'mid' ? 'Fat loss + muscle' : COACHING_PLANS[plan.slug].name} · {COACHING_PLANS[plan.slug].displayPrice}
             </PlanLink>
           ))}
@@ -446,7 +463,7 @@ export function ColourStorefront({ coaches }: { coaches: StorefrontCoach[] }) {
           <strong>Athletic body</strong>
           <span>12 months · ₹1,699 · lowest monthly cost</span>
         </div>
-        <PlanLink plan={athletic} className="lx3-sticky-cta">
+        <PlanLink plan={athletic} landingPath={landingPath} source={funnelSource} className="lx3-sticky-cta">
           Get Athletic body
         </PlanLink>
       </div>

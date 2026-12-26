@@ -19,8 +19,11 @@ export const PREVIEW6_AD_PATH = '/preview6'
 /** Ad entry for the live quiz-v3 Shopify theme. Checkout from that theme uses its prices. */
 export const PREVIEW7_AD_PATH = '/preview7'
 
-/** Colour storefront with the 30-day refund line. Separate from the live /preview4 page. */
+/** Colour storefront with the 30-day refund line. Live lurvox.in iframes this same page. */
 export const PREVIEW10_AD_PATH = '/preview10'
+
+/** Previous live colourful storefront, kept after lurvox.in moved to /preview10. */
+export const PREVIEW11_AD_PATH = '/preview11'
 
 export type PreviewAdPath =
   | typeof PREVIEW_AD_PATH
@@ -31,6 +34,7 @@ export type PreviewAdPath =
   | typeof PREVIEW6_AD_PATH
   | typeof PREVIEW7_AD_PATH
   | typeof PREVIEW10_AD_PATH
+  | typeof PREVIEW11_AD_PATH
 
 export const PREVIEW_DROPOFF_SECTIONS = [
   { id: 'hero', key: 'p1_hero', index: 0, label: 'Hero' },
@@ -123,12 +127,13 @@ export function previewAdLandingPath(value: unknown): PreviewAdPath | null {
   if (value === PREVIEW6_AD_PATH) return PREVIEW6_AD_PATH
   if (value === PREVIEW7_AD_PATH) return PREVIEW7_AD_PATH
   if (value === PREVIEW10_AD_PATH) return PREVIEW10_AD_PATH
+  if (value === PREVIEW11_AD_PATH) return PREVIEW11_AD_PATH
   return null
 }
 
 export function previewAdFunnelSource(
   path: PreviewAdPath
-): 'preview1' | 'preview2' | 'preview3' | 'preview4' | 'preview5' | 'preview6' | 'preview7' | 'preview10' {
+): 'preview1' | 'preview2' | 'preview3' | 'preview4' | 'preview5' | 'preview6' | 'preview7' | 'preview10' | 'preview11' {
   if (path === PREVIEW2_AD_PATH) return 'preview2'
   if (path === PREVIEW3_AD_PATH) return 'preview3'
   if (path === PREVIEW4_AD_PATH) return 'preview4'
@@ -136,5 +141,6 @@ export function previewAdFunnelSource(
   if (path === PREVIEW6_AD_PATH) return 'preview6'
   if (path === PREVIEW7_AD_PATH) return 'preview7'
   if (path === PREVIEW10_AD_PATH) return 'preview10'
+  if (path === PREVIEW11_AD_PATH) return 'preview11'
   return 'preview1'
 }
