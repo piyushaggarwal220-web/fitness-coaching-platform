@@ -16,6 +16,14 @@ import { buildLeagueCertificateChatGptPrompt } from '@/lib/league/certificate-pr
 import { LEAGUE_TIER_LABELS } from '@/lib/league/scoring'
 import { isUnfinishedCoachReviewDraftTitle, parsePlanMeta } from '@/lib/plan-metadata'
 import { DRAFT_GENERATING_WINDOW_MS } from '@/lib/ai/draft-status'
+import {
+  isWorkQueueChatVisibleAt,
+  WORK_QUEUE_CHAT_VISIBLE_FROM_ISO,
+} from '@/lib/coach-chat-attention'
+import { loadWaitingSinceByConversation } from '@/lib/coach-chat-waiting'
+import { fetchAllRows } from '@/lib/supabase/fetch-all-rows'
+
+export { isWorkQueueChatVisibleAt, WORK_QUEUE_CHAT_VISIBLE_FROM_ISO } from '@/lib/coach-chat-attention'
 
 /** Unfinished auto drafts that should not count as a real prior delivery or ready review item. */
 function isUnfinishedQueueDraftTitle(title: string | null | undefined): boolean {
@@ -41,9 +49,12 @@ export type WorkQueueTask = {
   href: string
   clientId?: string
   clientName?: string
-  /** @deprecated Queue order is FIFO by createdAt — kept for API compatibility. */
+  /** @deprecated Queue order is oldest received first — kept for API compatibility. */
   priority: number
+  /** Latest source activity. Completions compare against this so new activity re-queues a task. */
   createdAt: string
+  /** Unread chats: oldest unread message. Used for order only. */
+  waitingSince?: string
   /** Coach-facing next steps when a task needs recovery (e.g. failed AI generation). */
   coachNextSteps?: string[]
   /** Paste-ready ChatGPT prompt (virtual certificate). */
@@ -95,7 +106,11 @@ function planTierRank(planSlug: string | null | undefined): number {
   return 3
 }
 
-/** Oldest queued first. Optional importance ranks stay off for FIFO coaches. */
+/**
+ * Oldest received first for everyone, so new messages and calls join at the bottom.
+ * Chats use their oldest unread message, so a follow-up keeps the client's place.
+ * Non-auto coaches additionally see plan work first.
+ */
 function sortTasks(tasks: WorkQueueTask[], fifo: boolean): WorkQueueTask[] {
   return [...tasks].sort((a, b) => {
     if (!fifo) {
@@ -104,8 +119,8 @@ function sortTasks(tasks: WorkQueueTask[], fifo: boolean): WorkQueueTask[] {
       const tierDiff = planTierRank(a.planSlug) - planTierRank(b.planSlug)
       if (tierDiff !== 0) return tierDiff
     }
-    const aTime = Date.parse(a.createdAt)
-    const bTime = Date.parse(b.createdAt)
+    const aTime = Date.parse(a.waitingSince ?? a.createdAt)
+    const bTime = Date.parse(b.waitingSince ?? b.createdAt)
     const safeA = Number.isFinite(aTime) ? aTime : 0
     const safeB = Number.isFinite(bTime) ? bTime : 0
     if (safeA !== safeB) return safeA - safeB
@@ -174,17 +189,24 @@ export async function getCoachWorkQueue(
 
   // Wave 1 — all coach-scoped reads in parallel (indexed coach_id paths).
   const [
-    { data: clients },
+    clientsResult,
     { data: planChangeRequests },
     { data: pendingCheckins },
     { data: callRequests },
     { data: unreadChats },
     { data: completedRows },
+    waitingSinceByConversation,
   ] = await Promise.all([
-    supabase
-      .from('profiles')
-      .select('id, name, email, plan_delivered, onboarding_complete, created_at, payment_confirmed, access_source, subscription_expires_at, journey_goal, coach_service')
-      .eq('coach_id', coachId),
+    // One unpaged select stops at 1000. This coach already has more clients than that,
+    // and unread chats for the rest were dropped from the queue.
+    fetchAllRows((from, to) =>
+      supabase
+        .from('profiles')
+        .select('id, name, email, plan_delivered, onboarding_complete, created_at, payment_confirmed, access_source, subscription_expires_at, journey_goal, coach_service')
+        .eq('coach_id', coachId)
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
     supabase
       .from('plan_change_requests')
       .select('id, client_id, status, draft_plan_id, scope, locked_at, draft_ready_at, error_message, request_text')
@@ -203,18 +225,27 @@ export async function getCoachWorkQueue(
       .eq('coach_id', coachId)
       .in('status', ['requested', 'scheduled'])
       .order('requested_at', { ascending: true }),
+    // Only unread chats — opening a thread clears unread and must not re-queue it.
+    // Pre-1 Dec 2026 backlog stays out of the attention queue.
     supabase
       .from('coach_conversations')
       .select('id, client_id, unread_by_coach, last_message_at, last_message_preview')
       .eq('coach_id', coachId)
       .gt('unread_by_coach', 0)
+      .gte('last_message_at', WORK_QUEUE_CHAT_VISIBLE_FROM_ISO)
       .neq('status', 'closed')
       .order('last_message_at', { ascending: true }),
     supabase
       .from('coach_work_queue_completions')
       .select('task_id, task_created_at')
       .eq('coach_id', coachId),
+    loadWaitingSinceByConversation(supabase, coachId),
   ])
+
+  if (clientsResult.error) {
+    throw new Error(clientsResult.error)
+  }
+  const clients = clientsResult.data
 
   const visibleClients = (clients ?? []).filter(
     (c) => !isTrialClientHiddenFromCoaches(c) && (c as { coach_service?: string | null }).coach_service !== 'ai'
@@ -641,6 +672,8 @@ export async function getCoachWorkQueue(
 
   for (const conv of unreadChats ?? []) {
     if (!clientNameById.has(conv.client_id)) continue
+    if (!isWorkQueueChatVisibleAt(conv.last_message_at)) continue
+    if ((conv.unread_by_coach ?? 0) <= 0) continue
     const name = clientNameById.get(conv.client_id) ?? 'Client'
     tasks.push({
       id: `chat-${conv.id}`,
@@ -652,6 +685,7 @@ export async function getCoachWorkQueue(
       clientName: name,
       priority: QUEUE_PRIORITY,
       createdAt: conv.last_message_at ?? new Date().toISOString(),
+      waitingSince: waitingSinceByConversation.get(conv.id),
     })
   }
 
@@ -723,8 +757,8 @@ export async function getCoachWorkQueue(
 
   const visibleTasks = tasks.filter((task) => {
     if (task.clientId && endedClientIds.has(task.clientId)) return false
-    // The conversation query only returns unread_by_coach > 0. A previous
-    // completion must not hide a thread the coach still has not read.
+    // Query only returns unread_by_coach > 0 after the Dec-1 cutoff. A prior
+    // Complete must not hide a thread the coach still has not read.
     if (task.type === 'unread_chat') return true
     if (!completionByTaskId.has(task.id)) return true
     const completedSourceAt = completionByTaskId.get(task.id)

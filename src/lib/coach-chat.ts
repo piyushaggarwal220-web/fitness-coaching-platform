@@ -3,6 +3,12 @@ import { autoAssignCoachToClient } from '@/lib/coach-assignment'
 import { isCheckinSystemMessage } from '@/lib/checkin-chat'
 import { buildPlanSlugByClient } from '@/lib/client-plan-tier'
 import type { AccessSource } from '@/lib/entitlements'
+import {
+  coachClientDisplayName,
+  coachClientMessageNotificationTitle,
+  isWorkQueueChatVisibleAt,
+} from '@/lib/coach-chat-attention'
+import { loadWaitingSinceByConversation } from '@/lib/coach-chat-waiting'
 import { isTrialClientHiddenFromCoaches } from '@/lib/coach-roster-visibility'
 import {
   formatNextCoachWorkingHours,
@@ -10,6 +16,7 @@ import {
 } from '@/lib/coach-working-hours'
 import { sendNotification } from '@/lib/notifications/dispatcher'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { fetchAllRows } from '@/lib/supabase/fetch-all-rows'
 import type {
   CoachConversation,
   ConversationMessage,
@@ -17,6 +24,16 @@ import type {
   MessageSender,
   MessageType,
 } from '@/types/database'
+
+async function loadClientDisplayName(clientId: string): Promise<string> {
+  const admin = createAdminClient()
+  const { data } = await admin
+    .from('profiles')
+    .select('name, email')
+    .eq('id', clientId)
+    .maybeSingle()
+  return coachClientDisplayName(data?.name, data?.email)
+}
 
 function messagePreview(
   messageType: MessageType,
@@ -95,6 +112,8 @@ export type CoachConversationListItem = CoachConversation & {
   plan_slug: string | null
   /** Distinguishes paying clients from enrollment-code seats. */
   access_source: AccessSource | null
+  /** Oldest unread client message; null when nothing recent is unread. */
+  waiting_since: string | null
 }
 
 /** Service-role list of open conversations for a coach (used by coach portal APIs). */
@@ -102,36 +121,53 @@ export async function listCoachConversations(
   coachId: string
 ): Promise<{ data: CoachConversationListItem[] | null; error: string | null }> {
   const admin = createAdminClient()
-  const { data: conversations, error } = await admin
-    .from('coach_conversations')
-    .select('*')
-    .eq('coach_id', coachId)
-    .neq('status', 'closed')
-    .order('last_message_at', { ascending: false, nullsFirst: false })
+  const conversationsResult = await fetchAllRows((from, to) =>
+    admin
+      .from('coach_conversations')
+      .select('*')
+      .eq('coach_id', coachId)
+      .neq('status', 'closed')
+      .order('last_message_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: true })
+      .range(from, to)
+  )
 
-  if (error) {
-    return { data: null, error: error.message }
+  if (conversationsResult.error) {
+    return { data: null, error: conversationsResult.error }
   }
 
-  const rows = (conversations ?? []) as CoachConversation[]
+  const rows = conversationsResult.data as CoachConversation[]
   if (rows.length === 0) {
     return { data: [], error: null }
   }
 
-  const clientIds = [...new Set(rows.map((row) => row.client_id))]
-  const [profilesResult, purchasesResult] = await Promise.all([
-    admin.from('profiles').select('id, name, email, access_source').in('id', clientIds),
+  // Do not put every client id into one `.in()` URL. That request is already
+  // rejected for this roster, so the chat list fails and unread names never show.
+  const [profilesResult, purchasesResult, waitingSinceByConversation] = await Promise.all([
+    fetchAllRows((from, to) =>
+      admin
+        .from('profiles')
+        .select('id, name, email, access_source')
+        .eq('coach_id', coachId)
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
     // Plan length lives on purchases; redemptions land as `redeemed` rows.
-    admin
-      .from('purchases')
-      .select('user_id, plan_slug, status, created_at')
-      .in('user_id', clientIds)
-      .in('status', ['captured', 'redeemed']),
+    fetchAllRows((from, to) =>
+      admin
+        .from('purchases')
+        .select('user_id, plan_slug, status, created_at, profiles!inner(coach_id)')
+        .eq('profiles.coach_id', coachId)
+        .in('status', ['captured', 'redeemed'])
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    ),
+    loadWaitingSinceByConversation(admin, coachId),
   ])
 
   const { data: profiles, error: profileError } = profilesResult
   if (profileError) {
-    return { data: null, error: profileError.message }
+    return { data: null, error: profileError }
   }
 
   const profileById = new Map(
@@ -146,28 +182,40 @@ export async function listCoachConversations(
   )
   const planSlugByClient = buildPlanSlugByClient(purchasesResult.data)
 
-  return {
-    data: rows.flatMap((row) => {
-      const profile = profileById.get(row.client_id) ?? null
-      if (
-        isTrialClientHiddenFromCoaches({
-          email: profile?.email,
-          access_source: profile?.accessSource,
-        })
-      ) {
-        return []
-      }
-      return [
-        {
-          ...row,
-          profiles: profile ? { name: profile.name, email: profile.email } : null,
-          plan_slug: planSlugByClient.get(row.client_id) ?? null,
-          access_source: profile?.accessSource ?? null,
-        },
-      ]
-    }),
-    error: null,
-  }
+  const listed = rows.flatMap((row) => {
+    const profile = profileById.get(row.client_id) ?? null
+    if (
+      isTrialClientHiddenFromCoaches({
+        email: profile?.email,
+        access_source: profile?.accessSource,
+      })
+    ) {
+      return []
+    }
+    return [
+      {
+        ...row,
+        profiles: profile ? { name: profile.name, email: profile.email } : null,
+        plan_slug: planSlugByClient.get(row.client_id) ?? null,
+        access_source: profile?.accessSource ?? null,
+        waiting_since: waitingSinceByConversation.get(row.id) ?? null,
+      },
+    ]
+  })
+
+  // Recent unread first; pre-cutoff unread is not treated as attention backlog.
+  listed.sort((a, b) => {
+    const aUnread =
+      (a.unread_by_coach ?? 0) > 0 && isWorkQueueChatVisibleAt(a.last_message_at) ? 1 : 0
+    const bUnread =
+      (b.unread_by_coach ?? 0) > 0 && isWorkQueueChatVisibleAt(b.last_message_at) ? 1 : 0
+    if (aUnread !== bUnread) return bUnread - aUnread
+    const aTime = Date.parse(a.last_message_at ?? '') || 0
+    const bTime = Date.parse(b.last_message_at ?? '') || 0
+    return bTime - aTime
+  })
+
+  return { data: listed, error: null }
 }
 
 export async function getOrCreateConversation(
@@ -269,11 +317,12 @@ export async function getOrCreateConversation(
   )
 
   if (coach?.user_id) {
+    const clientName = await loadClientDisplayName(clientId)
     await sendNotification({
       userId: coach.user_id,
       type: 'unread_chat',
-      title: 'New conversation',
-      body: 'A client has started a conversation with you.',
+      title: `${clientName} started a conversation`,
+      body: `${clientName} has started a conversation with you.`,
       actionUrl: `/coach/chat/${conversation.id}`,
     })
   }
@@ -482,13 +531,19 @@ export async function sendChatMessage(
           .maybeSingle()
 
         if (coach?.user_id) {
+          const clientName = await loadClientDisplayName(conv.client_id)
           await sendNotification({
             userId: coach.user_id,
             type: 'unread_chat',
-            title: 'New client message',
+            title: coachClientMessageNotificationTitle(clientName, messageType),
             body: preview,
             actionUrl: `/coach/chat/${input.conversationId}`,
-            metadata: { messageId: data.id, conversationId: input.conversationId },
+            metadata: {
+              messageId: data.id,
+              conversationId: input.conversationId,
+              clientId: conv.client_id,
+              clientName,
+            },
             idempotencyKey: `chat-message:${data.id}:coach`,
           })
         }
@@ -604,14 +659,15 @@ export async function postCheckinToCoachChat(
       .maybeSingle()
 
     if (coach?.user_id) {
+      const clientName = await loadClientDisplayName(input.clientId)
       const label = input.checkinType === 'mid_week' ? 'Mid-week check-in' : 'Weekly check-in'
       await sendNotification({
         userId: coach.user_id,
         type: 'unread_chat',
-        title: `${label} in chat`,
+        title: `${clientName}: ${label} in chat`,
         body: input.message.split('\n').slice(0, 3).join(' · '),
         actionUrl: `/coach/chat/${conversation.id}`,
-        metadata: { checkinId: input.checkinId, clientId: input.clientId },
+        metadata: { checkinId: input.checkinId, clientId: input.clientId, clientName },
       })
     }
 

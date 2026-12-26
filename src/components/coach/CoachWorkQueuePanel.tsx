@@ -140,10 +140,11 @@ function withTaskCompleted(map: CompletedMap, task: WorkQueueTask): CompletedMap
 function isTaskCompleted(task: WorkQueueTask, map: CompletedMap): boolean {
   const entry = map.get(task.id)
   if (!entry) return false
-  if (!entry.createdAt) return true
+  // Legacy id-only entries permanently hid chats. Server unread list is source of truth.
+  if (!entry.createdAt) return task.type !== 'unread_chat'
   const taskAt = Date.parse(task.createdAt)
   const doneAt = Date.parse(entry.createdAt)
-  if (!Number.isFinite(taskAt) || !Number.isFinite(doneAt)) return true
+  if (!Number.isFinite(taskAt) || !Number.isFinite(doneAt)) return task.type !== 'unread_chat'
   return taskAt <= doneAt
 }
 

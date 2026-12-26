@@ -45,6 +45,8 @@ assert.match(queueSrc, /needsJourneySetup/)
 // Prefer coach_id filters over giant client_id IN lists.
 assert.match(queueSrc, /\.eq\('coach_id', coachId\)/)
 assert.match(queueSrc, /profiles!inner\(coach_id\)/)
+assert.match(queueSrc, /fetchAllRows/)
+assert.match(queueSrc, /\.range\(from, to\)/)
 assert.doesNotMatch(queueSrc, /\.in\('client_id', clientIds\)/)
 assert.doesNotMatch(queueSrc, /\.in\('client_id', pendingPlanClientIds\)/)
 
@@ -62,11 +64,24 @@ assert.match(routeSrc, /getCoachWorkQueue/)
 assert.match(routeSrc, /visibleCoachWorkQueueTasks/)
 assert.match(routeSrc, /maxDuration/)
 
+// Unread-only after 1 Dec; opened threads must not reappear.
+assert.match(queueSrc, /WORK_QUEUE_CHAT_VISIBLE_FROM_ISO/)
+assert.match(queueSrc, /\.gt\('unread_by_coach', 0\)/)
+assert.match(queueSrc, /\.gte\('last_message_at', WORK_QUEUE_CHAT_VISIBLE_FROM_ISO\)/)
+assert.match(queueSrc, /if \(task\.type === 'unread_chat'\) return true/)
+assert.doesNotMatch(queueSrc, /last_message_sender_type\.eq\.client/)
+
 // Dashboard must not block the queue on full check-in history.
 assert.match(dashSrc, /ROSTER_PREVIEW_LIMIT/)
 assert.match(dashSrc, /previewIds/)
 assert.match(dashSrc, /Unblock the work queue immediately/)
 assert.match(dashSrc, /checkinNeedsCoachResponse/)
+assert.ok(
+  dashSrc.indexOf('title="Conversations"') < dashSrc.indexOf('title="Work queue"'),
+  'unread chats must appear above the work queue'
+)
+assert.match(dashSrc, /Oldest unread messages first/)
+assert.match(dashSrc, /Oldest unread messages and calls first/)
 
 // Indexes + content flag for queue hot paths.
 assert.match(migrationSrc, /checkins_coach_unreviewed_submitted_idx/)

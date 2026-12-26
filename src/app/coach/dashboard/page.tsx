@@ -272,11 +272,27 @@ export default function CoachDashboard() {
         </div>
       </section>
 
+      {/* Conversations first so a new client message is visible without scrolling the queue. */}
+      <section style={coachPageStyles.section}>
+        <CoachSectionHeader
+          title="Conversations"
+          subtitle="Oldest unread messages first"
+          action={
+            <button type="button" style={styles.checkinBtn} onClick={() => router.push('/coach/chat')}>
+              All chats
+            </button>
+          }
+        />
+        <div style={styles.queueSection}>
+          <CoachConversationsSection coachId={coach?.id} />
+        </div>
+      </section>
+
       {/* Work queue — primary action */}
       <section style={coachPageStyles.section}>
         <CoachSectionHeader
           title="Work queue"
-          subtitle="New client first plans at the top, then other work"
+          subtitle="Oldest unread messages and calls first"
         />
         <CoachWorkSummaryCards
           counts={queueCounts}
@@ -296,22 +312,6 @@ export default function CoachDashboard() {
           subtitle="Who needs a nudge based on the last 7 days"
         />
         <CoachTrackerAdherencePanel />
-      </section>
-
-      {/* Conversations */}
-      <section style={coachPageStyles.section}>
-        <CoachSectionHeader
-          title="Conversations"
-          subtitle="Unread messages and latest client activity"
-          action={
-            <button type="button" style={styles.checkinBtn} onClick={() => router.push('/coach/chat')}>
-              All chats
-            </button>
-          }
-        />
-        <div style={styles.queueSection}>
-          <CoachConversationsSection coachId={coach?.id} />
-        </div>
       </section>
 
       {/* Shortcuts */}

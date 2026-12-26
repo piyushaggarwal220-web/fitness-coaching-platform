@@ -23,6 +23,8 @@ function createFakeSupabase(opts: {
   checkins?: FakeRow[]
   callRequests?: FakeRow[]
   chats?: FakeRow[]
+  /** Unread client messages, oldest first. */
+  unreadMessages?: FakeRow[]
   issues?: FakeRow[]
   completions?: FakeRow[]
   latencyMs?: number
@@ -48,6 +50,8 @@ function createFakeSupabase(opts: {
         return opts.callRequests ?? []
       case 'coach_conversations':
         return opts.chats ?? []
+      case 'conversation_messages':
+        return opts.unreadMessages ?? []
       case 'issue_reports':
         return opts.issues ?? []
       case 'coach_work_queue_completions':
@@ -89,8 +93,10 @@ function createFakeSupabase(opts: {
     api.gt = chain(() => {})
     api.gte = chain(() => {})
     api.lt = chain(() => {})
+    api.or = chain(() => {})
     api.order = chain(() => {})
     api.limit = chain(() => {})
+    api.range = chain(() => {})
 
     const run = async () => {
       const startedAt = Date.now() - t0
@@ -175,7 +181,7 @@ async function main() {
         id: 'ch1',
         client_id: 'c2',
         unread_by_coach: 2,
-        last_message_at: '2026-01-05T00:00:00.000Z',
+        last_message_at: '2026-12-05T00:00:00.000Z',
         last_message_preview: 'Hi coach',
       },
     ],
@@ -248,18 +254,51 @@ async function main() {
       {
         id: 'ch1',
         client_id: 'c2',
-        unread_by_coach: 2,
-        last_message_at: '2026-01-05T00:00:00.000Z',
-        last_message_preview: 'Hi coach',
+        unread_by_coach: 0,
+        last_message_at: '2026-12-10T00:00:00.000Z',
+        last_message_preview: 'Already opened — must stay off the queue',
       },
+      {
+        id: 'ch2',
+        client_id: 'c2',
+        unread_by_coach: 1,
+        last_message_at: '2026-12-12T00:00:00.000Z',
+        last_message_preview: 'New unread after 1 Dec',
+      },
+      {
+        id: 'ch-older',
+        client_id: 'c2',
+        unread_by_coach: 2,
+        last_message_at: '2026-12-08T00:00:00.000Z',
+        last_message_preview: 'Older unread is answered before newer ones',
+      },
+      {
+        id: 'ch-old',
+        client_id: 'c2',
+        unread_by_coach: 3,
+        last_message_at: '2026-11-20T00:00:00.000Z',
+        last_message_preview: 'Old unread before 1 Dec — hidden',
+      },
+      {
+        id: 'ch-followup',
+        client_id: 'c2',
+        unread_by_coach: 2,
+        last_message_at: '2026-12-13T00:00:00.000Z',
+        last_message_preview: 'Wrote on 5 Dec, then followed up on 13 Dec',
+      },
+    ],
+    // ch2 and ch-older have no rows, so they fall back to last_message_at.
+    unreadMessages: [
+      { conversation_id: 'ch-followup', created_at: '2026-12-05T00:00:00.000Z' },
+      { conversation_id: 'ch-followup', created_at: '2026-12-13T00:00:00.000Z' },
     ],
     callRequests: [
       {
         id: 'call1',
-        conversation_id: 'ch1',
+        conversation_id: 'ch2',
         client_id: 'c2',
         status: 'requested',
-        requested_at: '2026-01-06T00:00:00.000Z',
+        requested_at: '2026-12-11T00:00:00.000Z',
         scheduled_for: null,
         source: 'client',
       },
@@ -268,24 +307,32 @@ async function main() {
       {
         id: 'ck1',
         client_id: 'c2',
-        submitted_at: '2026-01-04T00:00:00.000Z',
+        submitted_at: '2026-12-04T00:00:00.000Z',
         checkin_type: 'weekly',
         coaching_week: 1,
         reviewed: false,
       },
     ],
-    completions: [
-      {
-        task_id: 'chat-ch1',
-        task_created_at: '2026-01-05T00:00:00.000Z',
-      },
-    ],
+    completions: [],
   })
   const piyushTasks = await getCoachWorkQueue(piyush.client as never, PIYUSH_COACH_ID)
-  assert.ok(piyushTasks.some((task) => task.id === 'chat-ch1'), 'Piyush unread chat stays on the queue')
+  assert.equal(piyushTasks.some((task) => task.id === 'chat-ch1'), false, 'opened chats stay off the queue')
+  assert.equal(piyushTasks.some((task) => task.id === 'chat-ch-old'), false, 'pre-1 Dec unread stays hidden')
+  assert.ok(piyushTasks.some((task) => task.id === 'chat-ch2'), 'post-1 Dec unread stays on the queue')
+  assert.ok(piyushTasks.some((task) => task.id === 'chat-ch-older'), 'older post-1 Dec unread stays on the queue')
   assert.ok(piyushTasks.some((task) => task.id === 'call-call1'), 'Piyush call stays on the queue')
 
   const visible = visibleCoachWorkQueueTasks(piyushTasks, PIYUSH_COACH_ID)
+  assert.deepEqual(
+    visible.map((task) => task.id),
+    ['chat-ch-followup', 'chat-ch-older', 'call-call1', 'chat-ch2'],
+    'longest waiting is Next up, a follow-up keeps its place, and the newest is last'
+  )
+  assert.equal(
+    visible[0]?.createdAt,
+    '2026-12-13T00:00:00.000Z',
+    'createdAt stays the latest message so completed chats re-queue on new activity'
+  )
   const visibleTypes = new Set(visible.map((task) => task.type))
   assert.ok(visibleTypes.has('unread_chat'))
   assert.ok(visibleTypes.has('call_request'))
@@ -300,7 +347,7 @@ async function main() {
       subtitle: 'Sam',
       href: '/coach/checkin/ck1',
       priority: 1,
-      createdAt: '2026-01-04T00:00:00.000Z',
+      createdAt: '2026-12-04T00:00:00.000Z',
     },
   ]
   assert.equal(
@@ -308,7 +355,7 @@ async function main() {
     true
   )
 
-  console.log('✓ Piyush work queue keeps unread coach chats and calls')
+  console.log('✓ Piyush work queue keeps recent unread coach chats and calls')
 }
 
 main().catch((err) => {

@@ -41,7 +41,7 @@ assert.match(
 const queueSrc = readFileSync(resolve('src/lib/coach-work-queue.ts'), 'utf8')
 assert.match(queueSrc, /Oldest received first/)
 assert.doesNotMatch(queueSrc, /initial_plan:\s*1/)
-assert.match(queueSrc, /safeA - safeB/)
+assert.match(queueSrc, /if \(safeA !== safeB\) return safeA - safeB/)
 
 const configSrc = readFileSync(resolve('src/lib/ai/config.ts'), 'utf8')
 assert.match(configSrc, /MAX_PLAN_TOKENS:\s*64000/)

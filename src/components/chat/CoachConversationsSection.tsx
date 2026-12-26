@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { formatRelativeActivity } from '@/lib/coach-chat-ui'
 import { colors } from '@/lib/coach-theme'
 import { useCoachConversationList } from '@/hooks/useCoachConversationList'
+import { isWorkQueueChatVisibleAt } from '@/lib/coach-chat-attention'
 
 function ClientAvatar({ name }: { name: string }) {
   const initial = (name.trim()[0] ?? 'C').toUpperCase()
@@ -86,10 +87,20 @@ export function CoachConversationsSection({ coachId = null }: { coachId?: string
     if (aUnread !== bUnread) return bUnread - aUnread
     return new Date(b.last_message_at ?? 0).getTime() - new Date(a.last_message_at ?? 0).getTime()
   })
+  // Attention preview: unread since 1 Dec only, longest waiting first to match the work queue.
+  const waitingAt = (c: (typeof conversations)[number]) =>
+    new Date(c.waiting_since ?? c.last_message_at ?? 0).getTime()
+  const unreadConvs = unreadFirst
+    .filter((c) => (c.unread_by_coach ?? 0) > 0 && isWorkQueueChatVisibleAt(c.last_message_at))
+    .sort((a, b) => waitingAt(a) - waitingAt(b))
+  const readPreview = unreadFirst
+    .filter((c) => (c.unread_by_coach ?? 0) <= 0)
+    .slice(0, Math.max(0, 6 - Math.min(unreadConvs.length, 6)))
+  const shown = [...unreadConvs, ...readPreview].slice(0, Math.max(6, unreadConvs.length))
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {unreadFirst.slice(0, 6).map((conv) => {
+      {shown.map((conv) => {
         const profile = conv.profiles
         const name = profile?.name || profile?.email || 'Client'
         const unread = (conv.unread_by_coach ?? 0) > 0
@@ -117,7 +128,7 @@ export function CoachConversationsSection({ coachId = null }: { coachId?: string
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                 <span style={{ fontWeight: 600, color: colors.textPrimary, fontSize: 15 }}>{name}</span>
                 <span style={{ fontSize: 12, color: colors.textMuted, flexShrink: 0 }}>
-                  {formatRelativeActivity(conv.last_message_at)}
+                  {formatRelativeActivity(unread ? conv.waiting_since ?? conv.last_message_at : conv.last_message_at)}
                 </span>
               </div>
               <p style={{

@@ -44,7 +44,7 @@
     "verify:generate-plan-retries": "tsx scripts/verify-generate-plan-retries.ts",
     "verify:password-reset-reauth": "tsx scripts/verify-password-reset-reauth.ts",
     "verify:session-cache": "tsx scripts/verify-session-cache.ts",
-    "verify:work-queue-load": "tsx scripts/verify-work-queue-load.ts && tsx scripts/verify-work-queue-parallelism.ts",
+    "verify:work-queue-load": "tsx scripts/verify-work-queue-load.ts && tsx scripts/verify-work-queue-parallelism.ts && tsx scripts/verify-coach-unread-visibility.ts",
     "verify:coach-roster": "tsx scripts/verify-coach-roster-visibility.ts",
     "verify:public-demo": "tsx scripts/verify-public-demo.ts",
     "verify:photo-upload-reliability": "tsx scripts/verify-photo-upload-reliability.ts",
