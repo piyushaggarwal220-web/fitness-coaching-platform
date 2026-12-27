@@ -2,6 +2,7 @@ import { after, NextResponse } from 'next/server'
 import { ClaudeResponseError } from '@/lib/ai/anthropic'
 import { buildCoachEditDietProfilePatch } from '@/lib/ai/diet-preference-guard'
 import { editPlanSection, type PlanSectionKind } from '@/lib/ai/edit-plan-section'
+import { saveCoachTrainingDays } from '@/lib/ai/save-coach-training-days'
 import { logAiGeneration } from '@/lib/ai/trace-log'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
@@ -111,6 +112,13 @@ export async function POST(request: Request) {
             console.error('[coach/edit-plan-section] diet preference expand failed:', profileError.message)
           }
         }
+      }
+      if (body.section === 'workout' && coachInstruction) {
+        await saveCoachTrainingDays(createAdminClient(), {
+          clientId,
+          instruction: coachInstruction,
+          workout: result.revisedText,
+        })
       }
       await logAiGeneration({
         clientId,

@@ -15,6 +15,7 @@ import {
   setReductionMissHint,
   unchangedPlanRevisionHint,
 } from '@/lib/ai/coach-edit-followthrough'
+import { coachTrainingDayError } from '@/lib/ai/coach-training-days'
 import { LIMITS, MODELS, PLAN_GENERATION_TEMPERATURE } from '@/lib/ai/config'
 import { callPlanProvider, getPlanProviderMode } from '@/lib/ai/plan-provider'
 import {
@@ -689,12 +690,23 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
             revisedText,
             input.profile.onboarding_data?.training?.availableDays
           )
-          if (dayErr) {
+          // The coach's own instruction beats the days on the client's form.
+          const finalDayErr =
+            source === 'coach' && input.coachInstruction?.trim()
+              ? coachTrainingDayError({
+                  formError: dayErr,
+                  instruction: input.coachInstruction,
+                  currentWorkout: input.remakeFromScratch ? '' : currentText,
+                  revisedWorkout: revisedText,
+                  availableDays: input.profile.onboarding_data?.training?.availableDays,
+                })
+              : dayErr
+          if (finalDayErr) {
             if (attempt < maxAttempts - 1) {
-              dietRetryHint = `${dayErr} Rewrite the full week with Day 1 (Monday) through Day 7 (Sunday). Put Rest on every non-training weekday.`
+              dietRetryHint = `${finalDayErr} Rewrite the full week with Day 1 (Monday) through Day 7 (Sunday). Put Rest on every non-training weekday.`
               continue
             }
-            throw new ClaudeResponseError(dayErr)
+            throw new ClaudeResponseError(finalDayErr)
           }
         }
       }

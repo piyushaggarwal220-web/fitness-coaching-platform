@@ -4,6 +4,7 @@ import { MODELS } from '@/lib/ai/config'
 import { buildCoachEditDietProfilePatch } from '@/lib/ai/diet-preference-guard'
 import { editPlanSection } from '@/lib/ai/edit-plan-section'
 import { generateOpenAIResponse } from '@/lib/ai/openai'
+import { saveCoachTrainingDays } from '@/lib/ai/save-coach-training-days'
 import { editedSectionMismatch, sectionsToEdit } from '@/lib/coach-chat-plan-sections'
 import { recoverWorkoutPlanFromHistory } from '@/lib/recover-workout-plan'
 import { activatePlan, getNextPlanVersion } from '@/lib/plans'
@@ -389,6 +390,10 @@ export async function publishPlanFromCoachChat(
   if (published.error) {
     await admin.from('plans').delete().eq('id', created.id)
     throw new Error(published.error)
+  }
+
+  if (workout) {
+    await saveCoachTrainingDays(admin, { clientId: input.clientId, instruction, workout: workoutText })
   }
 
   return { updated: true, planId: created.id as string, summary }

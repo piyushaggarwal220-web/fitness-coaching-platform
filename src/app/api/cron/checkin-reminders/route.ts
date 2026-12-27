@@ -3,11 +3,22 @@ import { queryInBatches } from '@/lib/supabase/chunked-in'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { hasClientEntitlement } from '@/lib/entitlements'
 import { getClientCheckinSchedule, getCoachingDateKey, hasCoachingDayStarted } from '@/lib/checkin-schedule'
-import { sendNotification, NotificationTemplates } from '@/lib/notifications/dispatcher'
-import type { Checkin, NotificationType } from '@/types/database'
+import { NotificationTemplates, sendNotification, type NotificationPayload } from '@/lib/notifications/service'
+import { processNotificationJobs } from '@/lib/notifications/worker'
+import { IMMEDIATE_DRAIN_LIMIT } from '@/lib/notifications/drain-policy'
+import { rotateDaily, runWithDeadline } from '@/lib/run-with-deadline'
+import { fetchAllRows } from '@/lib/supabase/fetch-all-rows'
+import type { Checkin, NotificationType, UserNotification } from '@/types/database'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const maxDuration = 300
+
+/** Stop creating reminders, then stop pushing them to phones, before the platform kills the run. */
+const CREATE_BUDGET_MS = 200_000
+const DELIVER_BUDGET_MS = 270_000
+const CREATE_CONCURRENCY = 16
+const DELIVER_CONCURRENCY = 8
 
 /** Vercel cron: 30 2 * * * (02:30 UTC = 08:00 IST). */
 
@@ -71,22 +82,9 @@ type TrackerDaySummary = {
   coaching_week: number | null
 }
 
-async function alreadySentToday(
-  admin: ReturnType<typeof createAdminClient>,
-  userId: string,
-  type: NotificationType,
-  startIso: string,
-  endIso: string
-): Promise<boolean> {
-  const { count } = await admin
-    .from('user_notifications')
-    .select('*', { count: 'exact', head: true })
-    .eq('user_id', userId)
-    .eq('type', type)
-    .gte('created_at', startIso)
-    .lt('created_at', endIso)
-
-  return (count ?? 0) > 0
+type DueReminder = {
+  type: NotificationType
+  payload: NotificationPayload
 }
 
 export async function GET(request: Request) {
@@ -94,25 +92,33 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  const startedAt = Date.now()
+  /** Counts who is due without creating or sending anything. */
+  const dryRun = new URL(request.url).searchParams.get('dryRun') === '1'
   const admin = createAdminClient()
   const now = new Date()
   const { startIso, endIso } = getIstDayBoundsUtc(now)
   const todayKey = getCoachingDateKey(now)
 
-  const { data: profiles, error: profilesError } = await admin
-    .from('profiles')
-    .select(
-      'id, name, phone, checkin_schedule_started_at, payment_confirmed, access_source, subscription_expires_at'
-    )
-    .eq('role', 'client')
-    .not('checkin_schedule_started_at', 'is', null)
+  // Paged: one select stops at 1000 rows and the later clients would never get a reminder.
+  const { data: profiles, error: profilesError } = await fetchAllRows((from, to) =>
+    admin
+      .from('profiles')
+      .select(
+        'id, name, phone, checkin_schedule_started_at, payment_confirmed, access_source, subscription_expires_at'
+      )
+      .eq('role', 'client')
+      .not('checkin_schedule_started_at', 'is', null)
+      .order('id', { ascending: true })
+      .range(from, to)
+  )
 
   if (profilesError) {
-    console.error('[cron/checkin-reminders] profiles query failed:', profilesError.message)
-    return NextResponse.json({ error: profilesError.message }, { status: 500 })
+    console.error('[cron/checkin-reminders] profiles query failed:', profilesError)
+    return NextResponse.json({ error: profilesError }, { status: 500 })
   }
 
-  const clients = ((profiles ?? []) as EligibleClient[]).filter((p) => {
+  const clients = (profiles as EligibleClient[]).filter((p) => {
     if (!p.checkin_schedule_started_at) return false
     return hasClientEntitlement(p)
   })
@@ -185,26 +191,48 @@ export async function GET(request: Request) {
     }
   }
 
-  let sent = 0
-  let skipped = 0
-  const details: { userId: string; type: NotificationType; result: 'sent' | 'skipped' | 'failed'; reason?: string }[] = []
+  const sentToday = new Set<string>()
+  const pushUserIds = new Set<string>()
+  try {
+    const [sentRows, pushRows] = await Promise.all([
+      queryInBatches(clientIds, (batch) =>
+        admin
+          .from('user_notifications')
+          .select('user_id, type')
+          .in('user_id', batch)
+          .in('type', ['mid_week_checkin_reminder', 'weekly_checkin_reminder', 'tracker_reminder'])
+          .gte('created_at', startIso)
+          .lt('created_at', endIso)
+      ),
+      queryInBatches(clientIds, (batch) =>
+        admin.from('push_subscriptions').select('user_id').in('user_id', batch).is('disabled_at', null)
+      ),
+    ])
+    for (const row of sentRows) sentToday.add(`${row.user_id}:${row.type}`)
+    for (const row of pushRows) pushUserIds.add(row.user_id as string)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'sent reminders query failed'
+    console.error('[cron/checkin-reminders] sent reminders query failed:', message)
+    return NextResponse.json({ error: message }, { status: 500 })
+  }
 
-  for (const client of clients) {
+  let skipped = 0
+  const checkinReminders: DueReminder[] = []
+  const trackerReminders: DueReminder[] = []
+
+  for (const client of rotateDaily(clients, todayKey)) {
+    const firstName = client.name?.trim()?.split(/\s+/)[0] ?? undefined
     const schedule = getClientCheckinSchedule(
       client.checkin_schedule_started_at,
       checkinsByClient.get(client.id) ?? [],
       now
     )
 
-    const dueTasks = schedule.weekCheckins.filter((t) => t.status === 'available')
-
-    for (const task of dueTasks) {
+    for (const task of schedule.weekCheckins.filter((t) => t.status === 'available')) {
       const type: NotificationType =
         task.type === 'mid_week' ? 'mid_week_checkin_reminder' : 'weekly_checkin_reminder'
-
-      if (await alreadySentToday(admin, client.id, type, startIso, endIso)) {
+      if (sentToday.has(`${client.id}:${type}`)) {
         skipped += 1
-        details.push({ userId: client.id, type, result: 'skipped', reason: 'already_sent_today' })
         continue
       }
 
@@ -219,73 +247,101 @@ export async function GET(request: Request) {
               coachingWeek: task.coachingWeek,
             })
 
-      const notification = await sendNotification({
-        userId: client.id,
-        ...template,
-        idempotencyKey: `checkin-due:${client.id}:${task.type}:${task.coachingWeek}:${startIso}`,
-        metadata: {
-          ...template.metadata,
-          firstName: client.name?.trim()?.split(/\s+/)[0] ?? undefined,
+      checkinReminders.push({
+        type,
+        payload: {
+          userId: client.id,
+          ...template,
+          idempotencyKey: `checkin-due:${client.id}:${task.type}:${task.coachingWeek}:${startIso}`,
+          metadata: { ...template.metadata, firstName },
         },
       })
-
-      if (notification) {
-        sent += 1
-        details.push({ userId: client.id, type, result: 'sent' })
-      } else {
-        skipped += 1
-        details.push({ userId: client.id, type, result: 'failed', reason: 'insert_failed' })
-      }
     }
 
-    const trackerType: NotificationType = 'tracker_reminder'
     const trackerDay = trackerByClient.get(client.id) ?? null
     const trackerIncomplete = !trackerDay || (trackerDay.overall_percent ?? 0) < 100
-    const trackerStarted = hasCoachingDayStarted(client.checkin_schedule_started_at, now)
-
     if (
-      trackerStarted &&
-      activePlanClientIds.has(client.id) &&
-      trackerIncomplete &&
-      !(await alreadySentToday(admin, client.id, trackerType, startIso, endIso))
+      !hasCoachingDayStarted(client.checkin_schedule_started_at, now) ||
+      !activePlanClientIds.has(client.id) ||
+      !trackerIncomplete
     ) {
-      const template = NotificationTemplates.trackerReminder({
-        overallPercent: trackerDay?.overall_percent ?? null,
-        coachingDay: trackerDay?.coaching_day ?? null,
-        coachingWeek: trackerDay?.coaching_week ?? null,
-      })
+      continue
+    }
+    if (sentToday.has(`${client.id}:tracker_reminder`)) {
+      skipped += 1
+      continue
+    }
 
-      const notification = await sendNotification({
+    const template = NotificationTemplates.trackerReminder({
+      overallPercent: trackerDay?.overall_percent ?? null,
+      coachingDay: trackerDay?.coaching_day ?? null,
+      coachingWeek: trackerDay?.coaching_week ?? null,
+    })
+    trackerReminders.push({
+      type: 'tracker_reminder',
+      payload: {
         userId: client.id,
         ...template,
         idempotencyKey: `tracker-due:${client.id}:${todayKey}`,
-        metadata: {
-          ...template.metadata,
-          firstName: client.name?.trim()?.split(/\s+/)[0] ?? undefined,
-          logDate: todayKey,
-        },
-      })
-
-      if (notification) {
-        sent += 1
-        details.push({ userId: client.id, type: trackerType, result: 'sent' })
-      } else {
-        skipped += 1
-        details.push({ userId: client.id, type: trackerType, result: 'failed', reason: 'insert_failed' })
-      }
-    }
+        metadata: { ...template.metadata, firstName, logDate: todayKey },
+      },
+    })
   }
+
+  // Check-ins matter more than the daily tracker nudge, so everyone's check-in goes first.
+  const due = [...checkinReminders, ...trackerReminders]
+
+  if (dryRun) {
+    return NextResponse.json({
+      dryRun: true,
+      checked: clients.length,
+      dueCheckins: checkinReminders.length,
+      dueTrackers: trackerReminders.length,
+      alreadySent: skipped,
+      pushClients: pushUserIds.size,
+      prepareMs: Date.now() - startedAt,
+    })
+  }
+
+  const eventIds: { eventId: string; hasPush: boolean }[] = []
+  const created = await runWithDeadline(
+    due,
+    { concurrency: CREATE_CONCURRENCY, deadlineMs: startedAt + CREATE_BUDGET_MS },
+    async ({ payload }) => {
+      const notification = await sendNotification(payload)
+      if (!notification) throw new Error('insert_failed')
+      const eventId = (notification as UserNotification & { delivery_event_id?: string | null }).delivery_event_id
+      if (eventId) eventIds.push({ eventId, hasPush: pushUserIds.has(payload.userId) })
+    }
+  )
+
+  // Deliver only this run's events, a few at a time. Whatever is left stays queued for the normal drain.
+  const delivered = await runWithDeadline(
+    [...eventIds.filter((e) => e.hasPush), ...eventIds.filter((e) => !e.hasPush)],
+    { concurrency: DELIVER_CONCURRENCY, deadlineMs: startedAt + DELIVER_BUDGET_MS },
+    async ({ eventId }) => {
+      await processNotificationJobs(IMMEDIATE_DRAIN_LIMIT, eventId)
+    }
+  )
 
   const summary = {
     checked: clients.length,
-    sent,
+    due: due.length,
+    sent: created.done,
+    failed: created.failed,
     skipped,
+    notStarted: created.notStarted,
+    pushLeftQueued: delivered.notStarted,
+    durationMs: Date.now() - startedAt,
   }
 
-  console.log('[cron/checkin-reminders]', summary)
-  return NextResponse.json({ ...summary, details })
+  if (created.notStarted > 0) {
+    console.error('[cron/checkin-reminders] ran out of time before reaching every client', summary)
+  } else {
+    console.log('[cron/checkin-reminders]', summary)
+  }
+  return NextResponse.json(summary)
 }
-
 /** Allow POST for manual triggers with the same auth. */
 export async function POST(request: Request) {
   return GET(request)
