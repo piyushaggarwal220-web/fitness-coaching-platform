@@ -257,17 +257,142 @@ const INCLUSION_FOODS: { label: string; mention: RegExp; plan: RegExp }[] = [
   { label: 'sabzi', mention: /\b(sabzi|sabji|subzi|subji)\b/i, plan: /\b(sabzi|sabji|subzi|subji)\b/i },
 ]
 
-/** Drop "remove chana, add curd" so the removed food is not required in the new plan. */
-function instructionWithoutRemovals(instruction: string): string {
-  return instruction
-    .replace(/\b(?:do not|don't|dont)\s+add\b[^.]{0,40}/gi, ' ')
-    .replace(
-      /\b(?:remove|drop|cut out|eliminate|avoid|without|no more)\b[^.]{0,80}?(?=,?\s*\b(?:add|use|eats?|with|keep|for|and can)\b|$)/gi,
-      ' '
-    )
-    .replace(/\b(?:replace|swap)\s+[^.]{1,40}?\s+(?:with|for)\b/gi, ' ')
-    .replace(/\binstead of\s+[^.]{1,40}?(?=\s+(?:use|add|with|for)|[.,]|$)/gi, ' ')
-    .replace(/\b(?:change|switch)\s+[^.]{1,40}?\s+to\b/gi, ' ')
+const NEGATION = String.raw`(?:(?:do|does|did|should|must|will|would|can|could|is|are|was)\s*(?:not|n't)|cannot|can't|cant|dont|doesnt|didnt|shouldnt|mustnt|wont|never)`
+const SERVE_VERBS = String.raw`(?:like|likes|prefer|prefers|want|wants|wish|enjoy|eat|eats|have|has|consume|tolerate|digest|stand|include|add|use|give|serve|offer|keep|put|provide|suggest|prescribe|need|require|contain|feature|repeat|be given|be served|do|handle|fancy|care\s+for)`
+const REMOVE_VERBS = String.raw`(?:remov(?:e|es|ed|ing|al)|drop(?:s|ped|ping)?|cut(?:ting)?\s+out|eliminat(?:e|es|ed|ing|ion)|avoid(?:s|ed|ing|ance)?|exclud(?:e|es|ed|ing)|exclusion|omit(?:s|ted|ting)?|delet(?:e|es|ed|ing)|skip(?:s|ped|ping)?|ditch(?:es|ed|ing)?|scrap(?:ped|ping)?|ban(?:ned|ning)?|tak(?:e|ing)\s+out|get(?:ting)?\s+rid\s+of|stop(?:s|ped|ping)?(?:\s+(?:giving|serving|including|using|eating|having))?|quit(?:ting)?|stay\s+away\s+from|steer\s+clear\s+of)`
+const SWAP_VERBS = String.raw`(?:replac(?:e|es|ed|ing)|swap(?:s|ped|ping)?(?:\s+out)?|exchang(?:e|es|ed|ing)|substitut(?:e|es|ed|ing))`
+const DISLIKE = String.raw`(?:dislik(?:e|es|ed|ing)|hat(?:e|es|ed|ing)|allergic\s+to|allergy\s+to|intolerant\s+(?:to|of)|intolerance\s+(?:to|of)|not\s+(?:a\s+)?(?:(?:big|huge|great)\s+)?fan\s+of|(?:sick|tired|bored)\s+of)`
+
+/** Where a list of removed foods ends and a request to serve something begins. */
+const SERVE_START = String.raw`(?:add(?:ing)?|includ(?:e|ing)|us(?:e|ing)|keep(?:ing)?|retain(?:ing)?|maintain(?:ing)?|preserv(?:e|ing)|giv(?:e|ing)|offer(?:ing)?|provid(?:e|ing)|serv(?:e|ing)|introduc(?:e|ing)|put(?:ting)?|suggest(?:ing)?|ensur(?:e|ing)|leav(?:e|ing)|allow(?:ing)?|prefer(?:ably)?|stick(?:ing)?\s+(?:to|with)|go(?:ing)?\s+with|opt(?:ing)?\s+for|focus(?:ing)?\s+on|increas(?:e|ing)|rotat(?:e|ing)|continu(?:e|ing)|eats?|can|could|may|but|then|while|whilst|however|whereas|so\s+that|(?:and|,)\s*(?:have|eat|make|set|try|only))`
+const SCOPE_END = new RegExp(String.raw`(?:\b|(?=,))${SERVE_START}\b|[,:]\s*(?:and\s+)?(?:only\s+)?\d`, 'i')
+const SWAP_LINK = /\b(?:with|for|by|to|into|using)\b/i
+
+const MARKER = new RegExp(
+  [
+    String.raw`(?<protect>\b${NEGATION}\s+(?:${REMOVE_VERBS}|${SWAP_VERBS}|cut|change)\b|\bwithout\s+(?:removing|dropping|replacing|changing|cutting|reducing|increasing|exceeding|altering|affecting|compromising|touching|losing|raising|lowering|modifying|adjusting)\b|\b(?:swap|substitut)(?:s|ped|ping|e|es|ed|ing)?\s+in\b)`,
+    String.raw`(?<remove>\b${NEGATION}\s+(?:really\s+|usually\s+|even\s+)?${SERVE_VERBS}\b|\b${REMOVE_VERBS}\b|\b${DISLIKE}\b|\bwithout\b|\bfree\s+(?:of|from)\b|\bno\b(?![-\s]*(?:cook|prep|more\s+than|longer|matter|one\b|less|fewer|later|earlier|changes?|other|need|issues?|problems?|restrictions?|time\b|of\b|\d))(?:\s+more)?\b)`,
+    String.raw`(?<instead>\b(?:instead\s+of|rather\s+than|in\s+place\s+of|in\s+lieu\s+of|except(?:\s+for)?|alternatives?\s+(?:to|for)|substitutes?\s+for|replacements?\s+for|swaps?\s+for)\b|(?<=[a-z,]\s)(?<!\b(?:do|does|did|should|must|will|would|can|could|may|might|is|are|was|were|has|have|had|if|or|why)\s)\bnot\s+(?!(?:only|just|too|more|less|be|to|exceed\w*|chang\w*|touch\w*|alter\w*|affect\w*|reduc\w*|increas\w*)\b))`,
+    String.raw`(?<swap>\b${SWAP_VERBS}\b)`,
+    String.raw`(?<change>\b(?:chang(?:e|es|ed|ing)|switch(?:es|ed|ing)?|mov(?:e|ing)\s+away\s+from)\b)`,
+  ].join('|'),
+  'gi'
+)
+
+/** "Upma should be removed", "curd is not preferred", "upma hata do". */
+const POSTFIX_REMOVAL = new RegExp(
+  String.raw`((?:[a-z'-]+\s+){1,5}?)(?:(?:should|must|can|needs?|has|have|is|are|was|were)\s+(?:also\s+)?(?:to\s+)?(?:be\s+|been\s+|get\s+)?(?:completely\s+|fully\s+)?(?:removed|replaced|swapped|dropped|avoided|excluded|eliminated|omitted|skipped|taken\s+out|cut\s+out)|(?:is|are)\s+(?:not\s+(?:preferred|liked|allowed|wanted|needed|tolerated|an\s+option)|disliked|off\s+the\s+table)|hata\w*|nikal\w*|mat\s+(?:do|dena|rakh\w*)|nahi\s+(?:kha\w*|chahiye|pasand)|pasand\s+nahi\w*)\b`,
+  'gi'
+)
+
+function scopeLength(text: string): number {
+  // "remove: upma" keeps going; "no eggs: paneer and dal" ends at the colon.
+  const body = text.replace(/^\s*(?:of\s*)?:/, (m) => ' '.repeat(m.length))
+  const ends = [body.search(SCOPE_END), body.indexOf(':')].filter((i) => i >= 0)
+  return ends.length ? Math.min(...ends) : body.length
+}
+
+/** Split an instruction into the part asking for foods and the part asking to drop them. */
+function splitRemovals(instruction: string): { kept: string; removed: string } {
+  const kept: string[] = []
+  const removed: string[] = []
+  const text = instruction
+    .replace(/[’‘]/g, "'")
+    .replace(/\b([a-z]+)[- ]free\b/gi, (_m, food: string) => {
+      removed.push(food)
+      return ' '
+    })
+    // "take upma and dal out of her diet"
+    .replace(/\b(?:take|taking|cut|cutting|leave|leaving)\s+((?:[a-z'-]+\s+){1,4}?)out\b/gi, 'remove $1')
+    .replace(POSTFIX_REMOVAL, (whole: string, food: string) => {
+      if (/\b(?:it|they|this|that|these|those|which)\s*$/i.test(food)) return whole
+      // "keep curd and upma should be removed" — only the words after "and" are dropped.
+      const lead = food.match(/^.*\b(?:and|but|so|while)\s+/i)?.[0] ?? ''
+      const before = SCOPE_END.test(lead) ? lead : ''
+      removed.push(food.slice(before.length))
+      return `${before} replace it `
+    })
+
+  for (const sentence of text.split(/(?<!\d)\.|\.(?!\d)|[!?;\n]+/)) {
+    let rest = sentence
+    for (;;) {
+      MARKER.lastIndex = 0
+      const match = MARKER.exec(rest)
+      if (!match?.groups) {
+        kept.push(rest)
+        break
+      }
+      kept.push(rest.slice(0, match.index))
+      const after = rest.slice(match.index + match[0].length)
+      const groups = match.groups
+
+      if (groups.protect) {
+        rest = after
+        continue
+      }
+
+      let length = scopeLength(after)
+      if (groups.swap) {
+        const link = SWAP_LINK.exec(after)
+        if (link && link.index <= length) {
+          // "substitute curd for paneer" asks for curd.
+          if (/^substitut/i.test(groups.swap) && /^for$/i.test(link[0])) {
+            const tail = after.slice(link.index + link[0].length)
+            const tailLength = scopeLength(tail)
+            kept.push(after.slice(0, link.index))
+            removed.push(tail.slice(0, tailLength))
+            rest = tail.slice(tailLength)
+            continue
+          }
+          removed.push(after.slice(0, link.index))
+          rest = ` use ${after.slice(link.index + link[0].length)}`
+          continue
+        }
+        if (/^substitut/i.test(groups.swap)) {
+          rest = after
+          continue
+        }
+      } else if (groups.change) {
+        const link = /^([^,]{1,60}?)\s+(?:to|into)\b/i.exec(after)
+        if (!link || /\b(?:so|and\s+(?:add|keep|use))\b/i.test(link[1]!)) {
+          kept.push(match[0])
+          rest = after
+          continue
+        }
+        removed.push(link[1]!)
+        rest = ` use ${after.slice(link[0].length)}`
+        continue
+      } else if (groups.instead) {
+        const comma = after.indexOf(',')
+        if (comma >= 0 && comma < length && !/^\s*$/.test(after.slice(0, comma))) {
+          // "instead of upma, give poha" ends at the comma; "instead of upma, poha and idli" does not.
+          const next = after.slice(comma + 1)
+          if (!/^\s*(?:[a-z]+\s+){0,2}[a-z]+\s*(?:,|and\b|or\b)/i.test(next) || /^\s*(?:the|he|she|they|client)\b/i.test(next)) {
+            length = comma
+          }
+        }
+      } else if (groups.remove) {
+        // "remove curd with paneer on the side" — keep the older reading that "with" starts a new item.
+        const withAt = after.search(/\bwith\b/i)
+        if (withAt >= 0 && withAt < length) length = withAt
+      }
+      removed.push(after.slice(0, length))
+      rest = after.slice(length)
+    }
+  }
+  return { kept: kept.join('. '), removed: removed.join('. ') }
+}
+
+const EXPLICIT_ASK =
+  /\b(?:add(?:ing)?|includ(?:e|ing)|keep(?:ing)?|retain(?:ing)?|us(?:e|ing)|giv(?:e|ing)|serv(?:e|ing)|offer(?:ing)?|provid(?:e|ing)|introduc(?:e|ing))\s+([^.]{0,60})/gi
+
+function explicitlyAsked(kept: string, mention: RegExp): boolean {
+  for (const match of kept.matchAll(EXPLICIT_ASK)) {
+    // "give something similar to upma" does not ask for upma.
+    const asked = match[1]!.split(/\b(?:similar|equivalent|comparable|same\s+(?:calorie|macro|protein|carb|nutrition)\w*|match\w*|than|replac\w*|substitut\w*|alternativ\w*|swaps?)\b/i)[0]!
+    if (mention.test(asked)) return true
+  }
+  return false
 }
 
 /** True when the coach asked for labeled Option 1/2/A plates — not colloquial "different options". */
@@ -285,10 +410,12 @@ function planHasNamedOptions(revised: string): boolean {
 
 /** Foods the coach told the editor to use, which the rewrite left out. */
 export function coachFoodInclusionMissHint(instruction: string, revised: string): string | null {
-  const ask = instructionWithoutRemovals(instruction)
-  const missing = INCLUSION_FOODS.filter((food) => food.mention.test(ask) && !food.plan.test(revised)).map(
-    (food) => food.label
-  )
+  const { kept: ask, removed } = splitRemovals(instruction)
+  const missing = INCLUSION_FOODS.filter((food) => {
+    if (!food.mention.test(ask) || food.plan.test(revised)) return false
+    // A food the coach asked to drop is often named again ("Upma upsets her stomach").
+    return !food.mention.test(removed) || explicitlyAsked(ask, food.mention)
+  }).map((food) => food.label)
   // "different options every day" means meal variety — do not demand the literal word "option"
   // (Rehan Hangal: breakfast variety list failed every rewrite that already had poha/paratha/etc.).
   if (instructionRequiresNamedOptions(ask) && !planHasNamedOptions(revised)) {
