@@ -14,7 +14,9 @@ import {
 import {
   MAX_STANDARD_PHOTO_UPLOAD_BYTES,
   MAX_STANDARD_PHOTO_UPLOAD_LABEL,
+  copyPhotoToMemory,
   isNetworkPhotoUploadError,
+  isUnreadablePhotoError,
   uploadStandardPhoto,
 } from '@/lib/photo-upload'
 
@@ -460,12 +462,53 @@ export async function compressImageFile(file: File): Promise<File> {
     !isHeicLike(working) &&
     working.size <= MAX_STANDARD_PHOTO_UPLOAD_BYTES
   ) {
-    return working
+    // Decoding may have failed because the file is unreadable; never hand that file to the uploader.
+    return copyPhotoToMemory(working)
   }
 
   throw new Error(
     `${file.name || 'This photo'} could not be processed. Use “Take photo now”, or choose a JPEG/PNG from your gallery, then try again.`
   )
+}
+
+/** Photos already read into memory and compressed, so submit does not process them twice. */
+const preparedPhotos = new WeakSet<File>()
+
+export function markPhotoPrepared(file: File): File {
+  preparedPhotos.add(file)
+  return file
+}
+
+/** Decode one photo at a time; several full-size photos at once can exhaust a phone's memory. */
+let photoQueue: Promise<unknown> = Promise.resolve()
+
+function queuePhotoWork<T>(work: () => Promise<T>): Promise<T> {
+  const result = photoQueue.then(work, work)
+  photoQueue = result.catch(() => undefined)
+  return result
+}
+
+/** Read and compress a photo as soon as it is picked. The result no longer depends on the original file. */
+export async function prepareCheckinPhoto(file: File): Promise<File> {
+  const validationError = validatePhotoFile(file)
+  if (validationError) throw new Error(validationError)
+  if (preparedPhotos.has(file)) return file
+
+  let copy: File
+  try {
+    copy = await copyPhotoToMemory(file)
+  } catch (error) {
+    // Some browsers still decode a file whose raw bytes could not be read.
+    const decoded =
+      isUnreadablePhotoError(error) && file.size > 0
+        ? await queuePhotoWork(() => canvasCompressToJpeg(file))
+        : null
+    if (decoded && decoded.size > 0 && decoded.size <= MAX_STANDARD_PHOTO_UPLOAD_BYTES) {
+      return markPhotoPrepared(decoded)
+    }
+    throw error
+  }
+  return markPhotoPrepared(await queuePhotoWork(() => compressImageFile(copy)))
 }
 
 /** Retry transient storage failures (network blips) without masking RLS / size errors. */
@@ -505,7 +548,7 @@ export async function uploadCheckinPhoto(
 ): Promise<string> {
   const validationError = validatePhotoFile(file)
   if (validationError) throw new Error(validationError)
-  const compressed = typeof window !== 'undefined' ? await compressImageFile(file) : file
+  const compressed = typeof window !== 'undefined' ? await prepareCheckinPhoto(file) : file
   if (!isVisionSafeMediaType(compressed.type) && isHeicLike(compressed)) {
     throw new Error(
       `Photo upload failed (${label}): iPhone HEIC photos must be converted first. Use “Take photo now” or pick a JPEG/PNG.`

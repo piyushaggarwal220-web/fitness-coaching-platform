@@ -7,10 +7,12 @@ import { PHOTO_INPUT_ACCEPT } from '@/lib/photo'
 
 type PhotoSourceControlProps = {
   label: string
-  onFiles: (files: File[]) => void
+  /** Return a promise to keep the picked file attached until it has been read. */
+  onFiles: (files: File[]) => void | Promise<void>
   multiple?: boolean
   required?: boolean
   selectedText?: string
+  errorText?: string
   disabled?: boolean
   /**
    * Called before opening the native camera. Use to checkpoint wizard state —
@@ -25,6 +27,7 @@ export function PhotoSourceControl({
   multiple = false,
   required = false,
   selectedText,
+  errorText,
   disabled = false,
   onBeforeCameraOpen,
 }: PhotoSourceControlProps) {
@@ -32,9 +35,14 @@ export function PhotoSourceControl({
   const cameraInputRef = useRef<HTMLInputElement>(null)
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? [])
-    if (files.length > 0) onFiles(files)
-    event.target.value = ''
+    const input = event.target
+    const files = Array.from(input.files ?? [])
+    const reset = () => {
+      input.value = ''
+    }
+    const pending = files.length > 0 ? onFiles(files) : undefined
+    if (pending && typeof pending.then === 'function') void pending.then(reset, reset)
+    else reset()
   }
 
   const openCamera = () => {
@@ -91,6 +99,7 @@ export function PhotoSourceControl({
         />
       </div>
       {selectedText && <p style={styles.selected} aria-live="polite">{selectedText}</p>}
+      {errorText && <p style={styles.error} role="alert">{errorText}</p>}
     </fieldset>
   )
 }
@@ -117,6 +126,7 @@ const styles: Record<string, CSSProperties> = {
     fontFamily: 'inherit',
   },
   selected: { margin: '8px 0 0', fontSize: 12, color: 'var(--success)', overflowWrap: 'anywhere' },
+  error: { margin: '8px 0 0', fontSize: 12, lineHeight: 1.4, color: 'var(--danger, #e5484d)', overflowWrap: 'anywhere' },
   visuallyHidden: {
     position: 'absolute',
     width: 1,

@@ -21,6 +21,7 @@ import {
   WORKOUT_VOLUME_OPTIONS,
   areProgressPhotosOptional,
   mergeWeeklyCheckinNotes,
+  prepareCheckinPhoto,
   uploadCheckinPhoto,
   validateWeeklyCheckinForm,
 } from '@/lib/checkin';
@@ -31,7 +32,22 @@ import {
   validateCheckinQuestion,
 } from '@/lib/checkin/question-flow';
 import { WEEKDAY_OPTIONS } from '@/lib/onboarding';
-import { getCheckinUnavailableReason, isCheckinAvailableToday } from '@/lib/checkin-schedule';
+import {
+  formatCoachingDateTime,
+  getCheckinUnavailableReason,
+  isCheckinAvailableToday,
+  resolveCheckinSubmissionSlot,
+  resolveLateWeeklyCheckin,
+} from '@/lib/checkin-schedule';
+import {
+  clearDraftPhotos,
+  clearWeeklyCheckinDraft,
+  loadDraftPhotos,
+  loadWeeklyCheckinDraft,
+  saveDraftPhotos,
+  saveWeeklyCheckinDraft,
+} from '@/lib/checkin/draft';
+import { isUnreadablePhotoError } from '@/lib/photo-upload';
 import { offersSundayPlanChoice } from '@/lib/plan-update-cadence';
 import { brandTitle } from '@/lib/brand';
 import { shouldBypassCheckinScheduleClient } from '@/lib/config';
@@ -49,6 +65,12 @@ import type { Checkin, OnboardingProfile, Plan, WeeklyCheckinFormData } from '@/
 const supabase = createClient();
 
 type PhotoKey = 'front' | 'side' | 'back';
+type PhotoField = PhotoKey | 'extras';
+type DraftSession = { userId: string; slot: string; openedAt: string };
+
+function photoErrorMessage(err: unknown): string {
+  return err instanceof Error && err.message ? err.message : 'This photo could not be opened. Choose it again.';
+}
 type DietDayField = 'diet_same_days' | 'diet_different_days';
 
 const WEEKDAY_ORDER: string[] = WEEKDAY_OPTIONS.map((option) => option.value);
@@ -80,6 +102,13 @@ export default function CheckinPage() {
   const [unavailableReason, setUnavailableReason] = useState<string>('');
   const [questionId, setQuestionId] = useState<string>('');
   const [planSlug, setPlanSlug] = useState<string | null>(null);
+  const [draftSession, setDraftSession] = useState<DraftSession | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [lateNotice, setLateNotice] = useState('');
+  const [preparing, setPreparing] = useState<Partial<Record<PhotoField, boolean>>>({});
+  const [photoErrors, setPhotoErrors] = useState<Partial<Record<PhotoField, string>>>({});
+  /** Photos already stored, so a retry after a failed submit does not upload them again. */
+  const uploadedPhotos = useRef(new Map<File, string>());
 
   useEffect(() => {
     const init = async () => {
@@ -143,10 +172,50 @@ export default function CheckinPage() {
 
       const scheduleStartedAt = result.profile?.checkin_schedule_started_at;
       const bypassSchedule = shouldBypassCheckinScheduleClient();
-      const isAvailable = isCheckinAvailableToday(scheduleStartedAt, 'weekly', rows, new Date(), { bypassSchedule });
+      const now = new Date();
+      const draft = loadWeeklyCheckinDraft(userId);
+      const late = resolveLateWeeklyCheckin(scheduleStartedAt, rows, now, {
+        clientId: userId,
+        formOpenedAt: draft?.openedAt,
+      });
+      const isAvailable =
+        Boolean(late) || isCheckinAvailableToday(scheduleStartedAt, 'weekly', rows, now, { bypassSchedule });
       setAvailable(isAvailable);
+      if (late) {
+        setLateNotice(
+          late.reason === 'reopened'
+            ? `Your Week ${late.scheduled.coachingWeek} check-in is open again until ${formatCoachingDateTime(late.closesAt)}.`
+            : `You started before the deadline, so you can still submit until ${formatCoachingDateTime(late.closesAt)}.`
+        );
+      }
+
+      const slot = isAvailable
+        ? late?.scheduled ?? resolveCheckinSubmissionSlot(scheduleStartedAt, 'weekly', rows, now)
+        : null;
+      if (slot) {
+        const slotKey = slot.dueDate.toISOString();
+        const saved = draft?.slot === slotKey ? draft : null;
+        if (saved) {
+          setForm(saved.form);
+          setQuestionId(saved.questionId);
+          setDraftRestored(Boolean(saved.questionId));
+          const savedPhotos = await loadDraftPhotos(userId, slotKey);
+          if (savedPhotos) {
+            const { extras, ...angles } = savedPhotos;
+            setPhotos(angles);
+            setExtraPhotos(extras);
+          }
+        } else {
+          void clearDraftPhotos(userId);
+        }
+        setDraftSession({ userId, slot: slotKey, openedAt: saved?.openedAt ?? now.toISOString() });
+      } else if (draft && checkinRows) {
+        clearWeeklyCheckinDraft(userId);
+        void clearDraftPhotos(userId);
+      }
+
       if (!isAvailable) {
-        const reason = getCheckinUnavailableReason(scheduleStartedAt, 'weekly', rows, new Date());
+        const reason = getCheckinUnavailableReason(scheduleStartedAt, 'weekly', rows, now);
         setUnavailableReason(
           reason === 'plan_not_delivered'
             ? 'Your check-in schedule starts when your first plan arrives.'
@@ -179,6 +248,17 @@ export default function CheckinPage() {
     }
   }, [photos]);
 
+  useEffect(() => {
+    if (!draftSession) return;
+    const { userId, slot, openedAt } = draftSession;
+    saveWeeklyCheckinDraft(userId, { slot, openedAt, questionId, form });
+  }, [draftSession, questionId, form]);
+
+  useEffect(() => {
+    if (!draftSession) return;
+    void saveDraftPhotos(draftSession.userId, draftSession.slot, { ...photos, extras: extraPhotos });
+  }, [draftSession, photos, extraPhotos]);
+
   const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm({ ...form, [e.target.name]: e.target.value });
     setError('');
@@ -189,26 +269,47 @@ export default function CheckinPage() {
     setError('');
   };
 
-  const handlePhoto = (key: PhotoKey) => (files: File[]) => {
-    const file = files[0] ?? null;
-    const validationError = file ? validatePhotoFiles([file]) : null;
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-    setPhotos((prev) => ({ ...prev, [key]: file }));
-    setError('');
+  const setPhotoField = (field: PhotoField, busy: boolean, message = '') => {
+    setPreparing((prev) => ({ ...prev, [field]: busy }));
+    setPhotoErrors((prev) => ({ ...prev, [field]: message }));
   };
 
-  const handleExtraPhotos = (files: File[]) => {
-    const validationError = validatePhotoFiles(files);
+  const handlePhoto = (key: PhotoKey) => async (files: File[]) => {
+    const file = files[0];
+    if (!file) return;
+    const validationError = validatePhotoFiles([file]);
     if (validationError) {
-      setError(validationError);
+      setPhotoField(key, false, validationError);
       return;
     }
-    setExtraPhotos(files);
     setError('');
+    setPhotoField(key, true);
+    try {
+      const prepared = await prepareCheckinPhoto(file);
+      setPhotos((prev) => ({ ...prev, [key]: prepared }));
+      setPhotoField(key, false);
+    } catch (err) {
+      setPhotos((prev) => ({ ...prev, [key]: null }));
+      setPhotoField(key, false, photoErrorMessage(err));
+    }
   };
+
+  const handleExtraPhotos = async (files: File[]) => {
+    const validationError = validatePhotoFiles(files);
+    if (validationError) {
+      setPhotoField('extras', false, validationError);
+      return;
+    }
+    setError('');
+    setPhotoField('extras', true);
+    const results = await Promise.allSettled(files.map((file) => prepareCheckinPhoto(file)));
+    const prepared = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+    const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+    setExtraPhotos(prepared);
+    setPhotoField('extras', false, failure ? photoErrorMessage(failure.reason) : '');
+  };
+
+  const preparingPhotos = Object.values(preparing).some(Boolean);
 
   // A day can be "same" or "different", never both.
   const toggleDietDay = (field: DietDayField, day: string) => {
@@ -249,6 +350,7 @@ export default function CheckinPage() {
 
   const moveTo = (id: string) => {
     setQuestionId(id);
+    setDraftRestored(false);
     setError('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -276,6 +378,8 @@ export default function CheckinPage() {
       return;
     }
 
+    if (submitting || preparingPhotos) return;
+
     const firstInvalid = questions.find((question) => questionError(question.id));
     if (firstInvalid) {
       const message = questionError(firstInvalid.id) ?? '';
@@ -300,19 +404,30 @@ export default function CheckinPage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { router.push('/login'); return; }
 
+      const uploadOnce = async (file: File, label: string, field: PhotoField) => {
+        const stored = uploadedPhotos.current.get(file)
+        if (stored) return stored
+        try {
+          const path = await uploadCheckinPhoto(supabase, user.id, file, label)
+          uploadedPhotos.current.set(file, path)
+          return path
+        } catch (err) {
+          if (isUnreadablePhotoError(err)) {
+            if (field === 'extras') setExtraPhotos((prev) => prev.filter((item) => item !== file))
+            else setPhotos((prev) => ({ ...prev, [field]: null }))
+            setPhotoField(field, false, photoErrorMessage(err))
+          }
+          throw err
+        }
+      }
+
       // Sequential uploads are far more reliable on mobile than Promise.all of 3–6 large POSTs.
-      const frontUrl = photos.front
-        ? await uploadCheckinPhoto(supabase, user.id, photos.front, 'front')
-        : null
-      const sideUrl = photos.side
-        ? await uploadCheckinPhoto(supabase, user.id, photos.side, 'side')
-        : null
-      const backUrl = photos.back
-        ? await uploadCheckinPhoto(supabase, user.id, photos.back, 'back')
-        : null
+      const frontUrl = photos.front ? await uploadOnce(photos.front, 'front', 'front') : null
+      const sideUrl = photos.side ? await uploadOnce(photos.side, 'side', 'side') : null
+      const backUrl = photos.back ? await uploadOnce(photos.back, 'back', 'back') : null
       const extraUrls: string[] = []
       for (let i = 0; i < extraPhotos.length; i += 1) {
-        extraUrls.push(await uploadCheckinPhoto(supabase, user.id, extraPhotos[i]!, `extra_${i}`))
+        extraUrls.push(await uploadOnce(extraPhotos[i]!, `extra_${i}`, 'extras'))
       }
 
       const mixedDays = form.diet_day_pattern === 'mixed'
@@ -355,6 +470,7 @@ export default function CheckinPage() {
         progress_photo_back: backUrl,
         extra_photos: extraUrls,
         plan_version: activePlan?.version ?? null,
+        form_opened_at: draftSession?.openedAt ?? null,
       })
 
       const postSubmit = () =>
@@ -396,6 +512,12 @@ export default function CheckinPage() {
       const data = parsed.data
       if (!data.checkinId) throw new Error('Check-in saved but no ID returned.')
 
+      setDraftSession(null)
+      setDraftRestored(false)
+      setLateNotice('')
+      clearWeeklyCheckinDraft(user.id)
+      void clearDraftPhotos(user.id)
+
       await requestComplexityRecalculation({ trigger: 'weekly_checkin', checkinId: data.checkinId })
 
       setReportCheckinId(data.checkinId)
@@ -410,7 +532,7 @@ export default function CheckinPage() {
       setTimeout(() => router.push('/dashboard'), 2000);
     } catch (err) {
       const raw = err instanceof Error ? err.message : 'Failed to submit check-in.'
-      setError(
+      showError(
         /failed to fetch|networkerror|load failed|network request failed/i.test(raw)
           ? 'Connection dropped while saving your check-in. Check your signal and tap Submit again.'
           : raw
@@ -691,7 +813,9 @@ export default function CheckinPage() {
                   label={key.charAt(0).toUpperCase() + key.slice(1)}
                   required={!photosOptional}
                   onFiles={handlePhoto(key)}
-                  selectedText={photos[key]?.name}
+                  disabled={preparing[key] || submitting}
+                  selectedText={preparing[key] ? 'Preparing photo…' : photos[key]?.name}
+                  errorText={photoErrors[key]}
                 />
               ))}
             </div>
@@ -700,7 +824,13 @@ export default function CheckinPage() {
                 label="Optional extra photos"
                 multiple
                 onFiles={handleExtraPhotos}
-                selectedText={extraPhotos.length > 0 ? `${extraPhotos.length} extra photo(s) selected` : undefined}
+                disabled={preparing.extras || submitting}
+                selectedText={
+                  preparing.extras
+                    ? 'Preparing photos…'
+                    : extraPhotos.length > 0 ? `${extraPhotos.length} extra photo(s) selected` : undefined
+                }
+                errorText={photoErrors.extras}
               />
             </div>
             <PhotoCompareStrip
@@ -772,6 +902,12 @@ export default function CheckinPage() {
         </div>
       </div>
 
+      {lateNotice && <div style={mobileStyles.info}>{lateNotice}</div>}
+      {draftRestored && (
+        <p style={{ margin: `0 0 ${spacing[3]}px`, fontSize: 13, color: colors.textSecondary }}>
+          Your saved answers are back. Carry on where you left off.
+        </p>
+      )}
       {error && <div ref={errorRef} className="motion-shake" style={mobileStyles.error}>{error}</div>}
       {success && <SuccessState message={success} />}
       {reportCheckinId && (
@@ -825,8 +961,8 @@ export default function CheckinPage() {
               Continue <ChevronRight size={18} />
             </Button>
           ) : (
-            <Button type="submit" loading={submitting} fullWidth style={{ flex: 2 }}>
-              Submit check-in
+            <Button type="submit" loading={submitting} disabled={preparingPhotos} fullWidth style={{ flex: 2 }}>
+              {preparingPhotos ? 'Preparing photo…' : 'Submit check-in'}
             </Button>
           )}
         </div>

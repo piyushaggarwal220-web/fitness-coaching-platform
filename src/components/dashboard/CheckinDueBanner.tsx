@@ -13,6 +13,8 @@ type Props = {
   /** When due, banner is tappable. When countdown, it shows time until available. */
   mode?: 'due' | 'countdown'
   countdownLabel?: string | null
+  /** Replaces the usual window label, e.g. for a check-in kept open late. */
+  dueLabel?: string | null
 }
 
 /** Keeps page content clear of the fixed one-line check-in bar. */
@@ -26,6 +28,7 @@ export function CheckinDueBanner({
   checkin,
   mode = 'due',
   countdownLabel = null,
+  dueLabel = null,
 }: Props) {
   const router = useRouter()
   const isDemo = usePublicDemo()
@@ -140,7 +143,7 @@ export function CheckinDueBanner({
         {' · '}
         Week {checkin.coachingWeek}
         {isDue
-          ? ` · ${checkin.type === 'weekly' ? 'Sun–Tue' : '48h'}`
+          ? ` · ${dueLabel || (checkin.type === 'weekly' ? 'Sun–Tue' : '48h')}`
           : countdownLabel?.trim()
             ? ` · ${countdownLabel.trim()}`
             : ''}

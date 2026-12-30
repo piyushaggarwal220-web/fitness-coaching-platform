@@ -16,6 +16,7 @@ import {
   isWithinCheckinSubmissionWindow,
   isCheckinSubmissionWindowClosed,
   resolveCheckinSubmissionSlot,
+  resolveLateWeeklyCheckin,
 } from '@/lib/checkin-schedule'
 import { formatMidWeekCheckinChatMessage } from '@/lib/checkin-chat'
 import { postCheckinToCoachChat } from '@/lib/coach-chat'
@@ -98,6 +99,8 @@ type WeeklyBody = {
   progress_photo_back?: string | null
   extra_photos?: string[]
   plan_version?: number | null
+  /** When the client opened the form. Only used for the short grace period after closing. */
+  form_opened_at?: string | null
   days_followed_diet: number
   days_followed_workout: number
   days_followed_sleep: number
@@ -242,19 +245,27 @@ export async function POST(request: Request) {
       .eq('client_id', user.id)
 
     const priorCheckins = existingCheckins ?? []
-    const scheduled = resolveCheckinSubmissionSlot(
-      profile.checkin_schedule_started_at,
-      body.checkinType as CheckinType,
-      priorCheckins
-    )
+    const today = new Date()
+    const lateWeekly =
+      body.checkinType === 'weekly'
+        ? resolveLateWeeklyCheckin(profile.checkin_schedule_started_at, priorCheckins, today, {
+            clientId: user.id,
+            formOpenedAt: typeof body.form_opened_at === 'string' ? body.form_opened_at : null,
+          })
+        : null
+    const scheduled =
+      lateWeekly?.scheduled ??
+      resolveCheckinSubmissionSlot(
+        profile.checkin_schedule_started_at,
+        body.checkinType as CheckinType,
+        priorCheckins
+      )
 
     if (!scheduled) {
       return NextResponse.json({ success: false, error: 'Check-in already submitted for this week.' }, { status: 409 })
     }
 
-    const today = new Date()
-
-    if (!shouldBypassCheckinScheduleServer(request.headers.get('host'))) {
+    if (!lateWeekly && !shouldBypassCheckinScheduleServer(request.headers.get('host'))) {
       if (isCheckinSubmissionWindowClosed(scheduled.dueDate, today, scheduled.type)) {
         return NextResponse.json(
           {

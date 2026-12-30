@@ -104,6 +104,62 @@ export async function uploadStandardPhoto(
   throw new Error(`Photo upload failed (${label}): upload attempts exhausted.`)
 }
 
+/** Cloud-backed gallery photos can take a while to download on first read. */
+export const PHOTO_READ_TIMEOUT_MS = 45_000
+
+export const UNREADABLE_PHOTO_MESSAGE =
+  'Your phone could not open this photo. Choose it again, or use a screenshot of it.'
+
+export class UnreadablePhotoError extends Error {
+  constructor(message: string = UNREADABLE_PHOTO_MESSAGE, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = 'UnreadablePhotoError'
+  }
+}
+
+export function isUnreadablePhotoError(error: unknown): boolean {
+  return storageFailure(error).name === 'UnreadablePhotoError'
+}
+
+function readPhotoBytes(file: Blob): Promise<ArrayBuffer> {
+  if (typeof file.arrayBuffer === 'function') return file.arrayBuffer()
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as ArrayBuffer)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsArrayBuffer(file)
+  })
+}
+
+/**
+ * Copy a picked photo into memory. Android Chrome can lose access to the original
+ * gallery or camera file, and uploading it later fails as "Failed to fetch".
+ */
+export async function copyPhotoToMemory(
+  file: File,
+  timeoutMs: number = PHOTO_READ_TIMEOUT_MS
+): Promise<File> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let bytes: ArrayBuffer
+  try {
+    bytes = await Promise.race([
+      readPhotoBytes(file),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Photo read timed out')), timeoutMs)
+      }),
+    ])
+  } catch (error) {
+    throw new UnreadablePhotoError(UNREADABLE_PHOTO_MESSAGE, { cause: error })
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+  if (!bytes || bytes.byteLength === 0) throw new UnreadablePhotoError()
+  return new File([bytes], file.name || 'photo.jpg', {
+    type: file.type,
+    lastModified: file.lastModified,
+  })
+}
+
 /** True when the browser could not complete the storage request at all. */
 export function isNetworkPhotoUploadError(error: unknown): boolean {
   const message =

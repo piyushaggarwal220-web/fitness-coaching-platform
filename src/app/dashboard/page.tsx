@@ -17,7 +17,9 @@ import {
   getClientCheckinSchedule,
   getCheckinTypeDisplayName,
   hasCoachingDayStarted,
+  resolveLateWeeklyCheckin,
 } from '@/lib/checkin-schedule';
+import { loadWeeklyCheckinDraft } from '@/lib/checkin/draft';
 import { clientFacingPlanTitle } from '@/lib/plan-metadata';
 import {
   isBiweeklyPlanUpdate,
@@ -370,10 +372,18 @@ export default function Dashboard() {
       })
     : null;
   /** Prefer schedule "next" when open; fall back to any available slot this week (e.g. weekly after mid-week missed). */
+  const lateWeeklyCheckin =
+    checkinSchedule && profile?.id
+      ? resolveLateWeeklyCheckin(profile.checkin_schedule_started_at, allCheckins, scheduleNow, {
+          clientId: profile.id,
+          formOpenedAt: loadWeeklyCheckinDraft(profile.id)?.openedAt,
+        })
+      : null;
   const dueCheckin =
-    checkinSchedule?.nextCheckinStatus === 'available' && checkinSchedule.nextCheckin
+    lateWeeklyCheckin?.scheduled ??
+    (checkinSchedule?.nextCheckinStatus === 'available' && checkinSchedule.nextCheckin
       ? checkinSchedule.nextCheckin
-      : checkinSchedule?.weekCheckins.find((task) => task.status === 'available') ?? null;
+      : checkinSchedule?.weekCheckins.find((task) => task.status === 'available') ?? null);
   /**
    * The sticky banner is always shown once the schedule is anchored: the open window when a
    * check-in is due, otherwise a countdown to the next Wednesday / Sunday slot. Late-week
@@ -456,7 +466,9 @@ export default function Dashboard() {
   const nextCheckinFocus = upcomingCheckin
     ? {
         label: `${getCheckinTypeDisplayName(upcomingCheckin.type)} · Week ${upcomingCheckin.coachingWeek}`,
-        detail: dueCheckin
+        detail: lateWeeklyCheckin
+          ? `Still open until ${formatCoachingDateTime(lateWeeklyCheckin.closesAt)}. Submit your photos and answers.`
+          : dueCheckin
           ? offersSundayPlanChoice(purchase?.plan_slug) && dueCheckin.type === 'weekly'
             ? 'Due now. On this Sunday check-in, choose a new plan or keep the one you have.'
             : dueCheckin.type === 'weekly'
@@ -533,6 +545,7 @@ export default function Dashboard() {
         <CheckinDueBanner
           checkin={stickyCheckin}
           mode={stickyCheckinMode}
+          dueLabel={lateWeeklyCheckin ? 'Extended' : null}
           countdownLabel={
             checkinSchedule?.countdownDetailed ?? checkinSchedule?.countdownLabel
           }

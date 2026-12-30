@@ -1,4 +1,5 @@
 import { isCheckinPendingAutoReply } from '@/lib/checkin-pending-auto-reply'
+import { findReopenedWeeklyCheckin } from '@/lib/checkin/reopened-windows'
 import type { Checkin, CheckinType } from '@/types/database'
 
 /** Coaching weeks run Monday(1) → Sunday(7) IST, so day 3 = Wednesday and day 7 = Sunday. */
@@ -578,6 +579,54 @@ export function getCheckinUnavailableReason(
   const scheduled = buildScheduledCheckin(scheduleStartedAt, week, type)
   if (isWithinCheckinSubmissionWindow(scheduled.dueDate, referenceDate, type)) return null
   return isCheckinSubmissionWindowClosed(scheduled.dueDate, referenceDate, type) ? 'window_closed' : 'not_yet'
+}
+
+/** Extra time after a weekly window closes for a client who opened the form before it closed. */
+export const WEEKLY_LATE_SUBMIT_GRACE_MS = 60 * 60 * 1000
+
+export type LateWeeklyCheckin = {
+  scheduled: ScheduledCheckin
+  closesAt: Date
+  reason: 'grace' | 'reopened'
+}
+
+/**
+ * A closed, unsubmitted weekly slot this client may still submit.
+ * Leaves the regular schedule alone, so the next mid-week check-in opens on time.
+ */
+export function resolveLateWeeklyCheckin(
+  scheduleStartedAt: string | Date | null | undefined,
+  checkins: CheckinRef[],
+  referenceDate: Date = new Date(),
+  options?: { clientId?: string | null; formOpenedAt?: string | number | Date | null }
+): LateWeeklyCheckin | null {
+  if (!scheduleStartedAt) return null
+  const now = referenceDate.getTime()
+  const isOpenLate = (slot: ScheduledCheckin) =>
+    !hasSubmission(checkins, slot.coachingWeek, 'weekly') &&
+    !isSlotBeforeScheduleStart(scheduleStartedAt, slot.dueDate) &&
+    isCheckinSubmissionWindowClosed(slot.dueDate, referenceDate, 'weekly')
+
+  const reopened = findReopenedWeeklyCheckin(options?.clientId, referenceDate)
+  if (reopened) {
+    const slot = buildScheduledCheckin(scheduleStartedAt, reopened.coachingWeek, 'weekly')
+    if (isOpenLate(slot)) {
+      return { scheduled: slot, closesAt: new Date(reopened.openUntil), reason: 'reopened' }
+    }
+  }
+
+  if (options?.formOpenedAt == null || options.formOpenedAt === '') return null
+  const openedAt = new Date(options.formOpenedAt)
+  if (Number.isNaN(openedAt.getTime())) return null
+
+  const week = Math.floor((now - getDueDate(scheduleStartedAt, 1, WEEKLY_DAY).getTime()) / (7 * DAY_MS)) + 1
+  if (week < 1) return null
+  const slot = buildScheduledCheckin(scheduleStartedAt, week, 'weekly')
+  if (!isOpenLate(slot)) return null
+  if (!isWithinCheckinSubmissionWindow(slot.dueDate, openedAt, 'weekly')) return null
+  const closesAt = new Date(getCheckinWindowEnd(slot.dueDate, 'weekly').getTime() + WEEKLY_LATE_SUBMIT_GRACE_MS)
+  if (now >= closesAt.getTime()) return null
+  return { scheduled: slot, closesAt, reason: 'grace' }
 }
 
 export function resolveCheckinSubmissionSlot(
