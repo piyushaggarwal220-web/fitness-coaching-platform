@@ -28,6 +28,18 @@ import { loadSameWeekMidWeekCheckin } from '@/lib/ai/same-week-midweek'
 import { recoverWorkoutPlanFromHistory } from '@/lib/recover-workout-plan'
 import { activatePlan, persistAiPlanDraft } from '@/lib/plans'
 import { createAdminClient } from '@/lib/supabase/admin'
+import {
+  buildPausedCardio,
+  buildPausedWorkout,
+  formatPauseDate,
+  parseWorkoutPause,
+  readWorkoutPauseRequest,
+  WORKOUT_RESUME_COACH_NOTE,
+  workoutPauseCoachNote,
+  workoutPauseMessageRule,
+  workoutStillPausedError,
+  type WorkoutPauseRequest,
+} from '@/lib/workout-pause'
 import type { OnboardingProfile } from '@/types/database'
 
 const MAX_PLAN_ATTEMPTS = 3
@@ -283,6 +295,7 @@ async function applyUpdate(input: {
   plan: ActivePlan | null
   profile: ClientProfile
   constraints: string
+  pauseRequest?: WorkoutPauseRequest | null
 }): Promise<{ next: Record<PlannerSection, string>; errors: string[] }> {
   const instruction =
     input.attemptErrors.length > 0
@@ -299,7 +312,31 @@ async function applyUpdate(input: {
     sleep: input.plan?.coach_notes ?? '',
   }
   const profile = input.profile
-  for (const section of input.update.sections) {
+  const pauseRequest = input.pauseRequest ?? null
+  const currentPause = parseWorkoutPause(next.workout)
+  let sections = input.update.sections
+  if (pauseRequest || currentPause) {
+    sections = sections.filter((section) => section !== 'workout' && section !== 'cardio')
+    if (pauseRequest?.kind === 'pause') {
+      next.workout = buildPausedWorkout(pauseRequest)
+      next.cardio = buildPausedCardio(pauseRequest)
+    } else if (pauseRequest?.kind === 'resume') {
+      const resumed = await editPlanSection({
+        section: 'workout',
+        currentText: next.workout,
+        coachInstruction: input.update.instruction,
+        editSource: 'coach',
+        clientName: profile.name,
+        clientId: profile.id,
+        profile,
+        workoutPause: { request: pauseRequest },
+      })
+      next.workout = resumed.revisedText
+    } else if (currentPause && sections.length === 0) {
+      throw new Error(workoutStillPausedError(currentPause))
+    }
+  }
+  for (const section of sections) {
     if (section === 'supplements') {
       next.supplements = await rewriteSupplements(next.supplements, guarded, input.constraints)
       continue
@@ -324,7 +361,7 @@ async function applyUpdate(input: {
   if (input.update.sections.includes('nutrition') && next.nutrition.trim()) {
     next.nutrition = syncStoredDietText(next.nutrition, { preserveCalories: false })
   }
-  const changed: PlannerSection[] = [...input.update.sections]
+  const changed: PlannerSection[] = [...sections]
   if (!input.plan) {
     if (!changed.includes('nutrition')) changed.push('nutrition')
     if (!changed.includes('workout')) changed.push('workout')
@@ -341,7 +378,7 @@ async function applyUpdate(input: {
     changed,
     instruction: input.update.instruction,
   })
-  if (errors.length === 0) {
+  if (errors.length === 0 && (changed.length > 0 || sections === input.update.sections)) {
     errors = await constraintFailures({
       constraints: input.constraints,
       instruction: input.update.instruction,
@@ -361,6 +398,7 @@ async function publishUpdate(input: {
   clientNote: string
   requestId: string | null
   sleep: string | null
+  pauseRequest: WorkoutPauseRequest | null
 }): Promise<{ planId: string; previousPlanId: string | null } | { error: string }> {
   const note = input.clientNote.trim() || 'Your plan has been updated. Open My Plan for the new version.'
   const sleep = input.sleep?.trim()
@@ -382,11 +420,18 @@ async function publishUpdate(input: {
   })
   if (saved.error || !saved.data) return { error: saved.error ?? 'Could not save the plan' }
   const previousPlanId = input.plan?.id ?? null
-  const activated = await activatePlan(input.admin, {
-    id: saved.data.id,
-    client_id: input.clientId,
-    coach_id: input.coachId,
-  })
+  const activated = await activatePlan(
+    input.admin,
+    {
+      id: saved.data.id,
+      client_id: input.clientId,
+      coach_id: input.coachId,
+    },
+    {
+      resumeWorkout: input.pauseRequest?.kind === 'resume',
+      newWorkoutPause: input.pauseRequest?.kind === 'pause',
+    }
+  )
   if (activated.error) return { error: activated.error }
 
   let requestId = input.requestId
@@ -606,11 +651,16 @@ export async function restorePlannerPlan(input: {
     .maybeSingle()
   if (!previous?.id) return { error: 'There is no earlier plan to put back.', status: 409 }
 
-  const activated = await activatePlan(admin, {
-    id: previous.id,
-    client_id: input.clientId,
-    coach_id: input.coachId,
-  })
+  // Undoing a publish puts that exact version back, including its pause state.
+  const activated = await activatePlan(
+    admin,
+    {
+      id: previous.id,
+      client_id: input.clientId,
+      coach_id: input.coachId,
+    },
+    { resumeWorkout: true, newWorkoutPause: true }
+  )
   if (activated.error) return { error: activated.error, status: 500 }
 
   await insertMessage(admin, {
@@ -786,6 +836,13 @@ export async function runPlannerTurn(input: {
       active = { ...active, workout_plan: recovered }
     }
   }
+  const currentPause = parseWorkoutPause(active?.workout_plan)
+  // Only the coach's own words can pause or resume training.
+  const fromClient = message.startsWith('Client summary of the full edit.')
+  const asking = /\?\s*$/.test(message) && !/^\s*(?:please|pls|can you|could you)\b/i.test(message)
+  const readPause =
+    fromClient || asking || !active ? null : readWorkoutPauseRequest(message, { current: currentPause })
+  const pauseRequest = readPause?.kind === 'invalid' ? null : readPause
   const systemPrompt = [
     'You are this client\'s planner. Only the coach is in this chat. The client cannot see it.',
     'Discuss the plan. Ask a short question when a required detail is missing.',
@@ -798,6 +855,12 @@ export async function runPlannerTurn(input: {
     'Do not put the full plan in the chat. The plan writer applies the platform diet and workout rules.',
     'If the coach names a workout difficulty or split, the written plan must use that. Never write a mixed gym-and-home week. An intermediate or advanced client does not get a light beginner week unless the coach chose easier.',
     'If the coach is still deciding, omit the trailer.',
+    pauseRequest
+      ? `This message ${pauseRequest.kind === 'pause' ? 'pauses' : 'resumes'} all training. That is handled for you. Include the PLANNER trailer with "workout" in sections, plus any other section the coach asked to change.`
+      : '',
+    currentPause && !pauseRequest
+      ? `${workoutPauseMessageRule(currentPause)} Only the coach can end it, by writing "resume workout".`
+      : '',
     'If the coach says not to change the plan, set closeRequest true and omit update.',
     'Never contradict the constraints below.',
     `Client: ${profile.name?.trim() || 'Client'}`,
@@ -856,6 +919,25 @@ export async function runPlannerTurn(input: {
       },
     }
   }
+  if (readPause?.kind === 'invalid') {
+    decision = { reply: readPause.error, update: null, closeRequest: false }
+  } else if (pauseRequest) {
+    const note =
+      pauseRequest.kind === 'pause' ? workoutPauseCoachNote(pauseRequest) : WORKOUT_RESUME_COACH_NOTE
+    const others = (decision.update?.sections ?? []).filter((s) => s !== 'workout' && s !== 'cardio')
+    decision = {
+      reply:
+        pauseRequest.kind === 'pause'
+          ? `Pausing the workout, steps and cardio till ${formatPauseDate(pauseRequest.until)}. Write "resume workout" to bring training back.`
+          : 'Resuming the workout, steps and cardio.',
+      closeRequest: false,
+      update: {
+        sections: ['workout', ...others],
+        instruction: decision.update?.instruction || message,
+        clientNote: others.length > 0 && decision.update?.clientNote ? `${note}\n\n${decision.update.clientNote}` : note,
+      },
+    }
+  }
   let reply = decision.reply
   let publishedPlanId: string | null = null
 
@@ -881,6 +963,7 @@ export async function runPlannerTurn(input: {
           plan: active,
           profile: profile as ClientProfile,
           constraints,
+          pauseRequest,
         })
         drafted = result.next
         attemptErrors = result.errors
@@ -902,6 +985,7 @@ export async function runPlannerTurn(input: {
         clientNote: decision.update.clientNote,
         requestId: input.requestId ?? null,
         sleep: decision.update.sections.includes('sleep') ? drafted.sleep : null,
+        pauseRequest,
       })
       if ('planId' in published) {
         publishedPlanId = published.planId

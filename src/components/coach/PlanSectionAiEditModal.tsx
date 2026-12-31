@@ -250,7 +250,7 @@ export function PlanSectionAiEditModal({
               ? 'e.g. Swap dinner chicken for paneer on Wed/Fri, or leave blank to fix preference/allergy issues only…'
               : section === 'cardio'
                 ? 'e.g. Set daily steps to 10000…'
-                : 'e.g. Swap Friday bench for dumbbell press, keep the rest of the week…'
+                : 'e.g. Swap Friday bench for dumbbell press, or "pause workout for 1 month"…'
           }
           disabled={generating}
           style={{

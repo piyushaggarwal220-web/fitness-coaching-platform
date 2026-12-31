@@ -26,6 +26,8 @@ import { resolveDietFloorKcal } from '@/lib/ai/plan-quality-rules';
 import { syncTrackerAfterPlanPublishAsync } from '@/lib/daily-tracker/client-sync';
 import { requireCoach } from '@/lib/coach-session';
 import { PlanVersionHistory } from '@/components/coach/PlanVersionHistory';
+import { buildPausedCardio, formatPauseDate, isCardioPaused, parseWorkoutPause } from '@/lib/workout-pause';
+import { pickTrainingBeforePause } from '@/lib/workout-pause-history';
 import type { OnboardingProfile, Plan, PlanFormData, PlanWithClient } from '@/types/database';
 
 const supabase = createClient();
@@ -52,6 +54,17 @@ export default function CoachPlanDetailPage() {
     OnboardingProfile,
     'weight' | 'fitness_goal' | 'onboarding_data' | 'sleep_duration' | 'training_experience' | 'injuries'
   > | null>(null);
+  // Set when the coach starts or ends a pause on a draft in this visit.
+  const [pauseChoice, setPauseChoice] = useState<'pause' | 'resume' | null>(null);
+  const trainingBeforePause = useMemo(
+    () =>
+      pickTrainingBeforePause(
+        history
+          .filter((p) => p.delivered_at)
+          .sort((a, b) => Date.parse(b.delivered_at!) - Date.parse(a.delivered_at!))
+      ),
+    [history]
+  );
   const [initialReviewActionConsumed, setInitialReviewActionConsumed] = useState(false);
   const reviewAction =
     initialReviewActionConsumed || !initialReviewAction ? null : initialReviewAction;
@@ -137,11 +150,21 @@ export default function CoachPlanDetailPage() {
     setError('');
   };
 
-  const handleFormPatch = (patch: Partial<PlanFormData>) => {
+  const handleFormPatch = (patch: Partial<PlanFormData>, message?: string) => {
     if (!form) return;
-    setForm({ ...form, ...patch });
+    const next = { ...form, ...patch };
+    const pause = parseWorkoutPause(next.workout_plan);
+    const before = parseWorkoutPause(form.workout_plan);
+    if (pause) {
+      next.cardio_plan = buildPausedCardio(pause);
+      if (pause.until !== before?.until) setPauseChoice('pause');
+    } else if (before) {
+      if (isCardioPaused(next.cardio_plan)) next.cardio_plan = trainingBeforePause?.cardio ?? '';
+      setPauseChoice('resume');
+    }
+    setForm(next);
     setError('');
-    setSuccess('AI revision applied to the editor. Save or deliver to update the client tracker.');
+    setSuccess(message ?? 'AI revision applied to the editor. Save or deliver to update the client tracker.');
   };
 
   const clearReviewQueryParams = () => {
@@ -187,6 +210,7 @@ export default function CoachPlanDetailPage() {
     };
 
     let updateError: { message: string } | null = null;
+    let savedCardio = form.cardio_plan;
     if (plan.active) {
       const saved = await saveLivePlanViaApi({
         clientId: plan.client_id,
@@ -194,6 +218,15 @@ export default function CoachPlanDetailPage() {
         ...payload,
       });
       if (!saved.ok) updateError = { message: saved.error };
+      else if (saved.planId !== plan.id) {
+        // A new pause is saved as its own version.
+        invalidatePlanEdit(plan.client_id);
+        setSaving(false);
+        setPauseChoice(null);
+        setSuccess('Workout paused. The earlier workout is kept in version history.');
+        router.push(`/coach/plan/${saved.planId}`);
+        return;
+      } else savedCardio = saved.cardioPlan;
     } else {
       const result = await supabase
         .from('plans')
@@ -209,9 +242,11 @@ export default function CoachPlanDetailPage() {
       setError(updateError.message);
     } else {
       const savedAt = new Date().toISOString();
-      const savedForm = syncedNutrition
-        ? { ...form, nutrition_plan: syncedNutrition }
-        : form;
+      const savedForm = {
+        ...form,
+        nutrition_plan: syncedNutrition || form.nutrition_plan,
+        cardio_plan: savedCardio,
+      };
       setForm(savedForm);
       setPlan({ ...plan, ...savedForm, updated_at: savedAt });
       invalidatePlanEdit(plan.client_id);
@@ -233,11 +268,25 @@ export default function CoachPlanDetailPage() {
 
   const handleActivate = async () => {
     if (!plan) return;
+    const livePause = parseWorkoutPause(history.find((p) => p.active && p.id !== plan.id)?.workout_plan);
+    const draftPause = parseWorkoutPause(plan.workout_plan);
+    if (form && Boolean(parseWorkoutPause(form.workout_plan)) !== Boolean(draftPause)) {
+      setError('Save your changes to the workout pause before delivering.');
+      return;
+    }
+    const resumeWorkout =
+      Boolean(livePause && !draftPause) &&
+      (pauseChoice === 'resume' ||
+        window.confirm(
+          `This client's workout is paused till ${formatPauseDate(livePause!.until)}. Press OK to end the pause and deliver this workout, or Cancel to deliver with the workout still paused.`
+        ));
     setActionLoading(true);
     setError('');
     const published = await publishPlanViaApi({
       clientId: plan.client_id,
       planId: plan.id,
+      resumeWorkout,
+      newWorkoutPause: pauseChoice === 'pause' && Boolean(draftPause),
     });
     if (!published.ok) {
       setError(published.error);
@@ -250,7 +299,21 @@ export default function CoachPlanDetailPage() {
         ? 'Plan delivered. Client tracker updated for today.'
         : `Plan delivered, but tracker sync failed: ${sync.error ?? 'unknown error'}.`
     );
-    setPlan({ ...plan, active: true, delivered_at: new Date().toISOString() });
+    let delivered = { ...plan, active: true, delivered_at: new Date().toISOString() };
+    if (livePause || draftPause || isCardioPaused(plan.cardio_plan)) {
+      // Delivery may have kept or ended a pause, so show what actually went live.
+      const { data: fresh } = await supabase
+        .from('plans')
+        .select('workout_plan, cardio_plan')
+        .eq('id', plan.id)
+        .maybeSingle();
+      if (fresh) {
+        delivered = { ...delivered, ...fresh };
+        setForm((f) => f && { ...f, workout_plan: fresh.workout_plan ?? '', cardio_plan: fresh.cardio_plan ?? '' });
+      }
+    }
+    setPauseChoice(null);
+    setPlan(delivered);
     setHistory((h) => h.map((p) => ({ ...p, active: p.id === plan.id })));
     setActionLoading(false);
   };
@@ -391,9 +454,11 @@ export default function CoachPlanDetailPage() {
             />
           )}
           <PlanEditor
+            key={planId}
             form={form}
             onChange={handleChange}
             onFormPatch={handleFormPatch}
+            trainingBeforePause={trainingBeforePause}
             clientLocked
             enableAiEdit
             initialAiSection={autoOpenAiSection}

@@ -205,6 +205,49 @@ assert('profile patch writes egg days', patch?.onboarding_data?.diet?.eggDaysPer
 const noExpand = resolveCoachEditDietSafetyContext(chaithraProfile, 'Increase paneer portion at lunch.')
 assert('food-only coach note does not expand diet', !noExpand.expanded)
 
+const sehej = resolveCoachEditDietSafetyContext(
+  { diet_preference: 'vegan', onboarding_data: { diet: { wheyProtein: 'no' } } },
+  'Update the nutrition plan by removing vegan protein items, chana, and tofu. Replace those protein servings with chicken and/or eggs as appropriate, and allow Avatar whey protein instead of vegan protein. Leave all workout, schedule, and non-protein nutrition items unchanged.'
+)
+assert('replace X with chicken expands vegan', sehej.preference === 'non_vegetarian')
+assert('replace X with chicken and eggs opens eggs', sehej.scan.eggDaysPerWeek === '7')
+assert('allowing whey opens whey', sehej.scan.wheyProtein === 'yes')
+
+const veg = { diet_preference: 'vegetarian', onboarding_data: { diet: { wheyProtein: 'no' } } }
+const swaps: [string, string][] = [
+  ['replace tofu with chicken', 'non_vegetarian'],
+  ['Replacing paneer at dinner with grilled chicken.', 'non_vegetarian'],
+  ['swap dal for fish', 'non_vegetarian'],
+  ['Tofu should be replaced by eggs.', 'eggetarian'],
+  ['change paneer to chicken', 'non_vegetarian'],
+  ['Give him chicken instead of tofu.', 'non_vegetarian'],
+  ['chicken instead of tofu at lunch', 'non_vegetarian'],
+  ['substitute eggs for paneer', 'eggetarian'],
+  ['Replace poha with upma and replace tofu with prawns.', 'non_vegetarian'],
+]
+for (const [ask, want] of swaps) {
+  assert(`"${ask}" expands diet`, resolveCoachEditDietSafetyContext(veg, ask).preference === want)
+}
+const noSwaps = [
+  'replace chicken with paneer',
+  'Replace eggs with tofu at breakfast.',
+  'Use paneer instead of chicken.',
+  'Add dal but no eggs.',
+  'Do not replace paneer with chicken.',
+  "Don't give him eggs.",
+  'Replace tofu with a vegetarian alternative to chicken.',
+  'Replace tofu with soya chaap, he dislikes chicken.',
+  'Replace tofu with vegan chicken.',
+  'Replace tofu with an egg-free option.',
+  'Give him a fresh new week of food at the same calories.',
+  'Replace paneer with dal that has similar protein to chicken.',
+  'Do not add whey.',
+  'Replace whey with paneer.',
+]
+for (const ask of noSwaps) {
+  assert(`"${ask}" keeps the diet`, !resolveCoachEditDietSafetyContext(veg, ask).expanded)
+}
+
 const promptSrc = readFileSync(new URL('../src/lib/ai/prompt-builder.ts', import.meta.url), 'utf8')
 assert(
   'prompt builder resolves eggetarian N/A instead of writing Eggs na',

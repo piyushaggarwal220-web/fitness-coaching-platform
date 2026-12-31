@@ -1,5 +1,6 @@
 import { resolvePlanDayMeta, WEEKDAY_PROGRAM_DAY } from '@/lib/plan-day-labels'
 import { isPlaceholderWorkoutPlan, workoutRevisionRejectReason } from '@/lib/plan-body-kind'
+import { parseWorkoutPause } from '@/lib/workout-pause'
 import { exerciseKey } from '@/lib/ai/workout-tidy'
 import { resolvePlanSectionsFromPlan } from '@/lib/plan-section-parser'
 import type { OnboardingProfile, Plan } from '@/types/database'
@@ -1926,13 +1927,16 @@ export function buildTrackerSnapshot(
 
   const { meals, dietDays } = parseMeals(sections.diet)
   for (const meal of meals) items.push(meal)
-  const workoutSource =
-    isPlaceholderWorkoutPlan(sections.workout) || !workoutRevisionRejectReason(sections.workout)
+  const pause = parseWorkoutPause(sections.workout)
+  const workoutSource = pause
+    ? ''
+    : isPlaceholderWorkoutPlan(sections.workout) || !workoutRevisionRejectReason(sections.workout)
       ? sections.workout
       : ''
   const { workouts, workoutDays } = parseWorkouts(workoutSource)
   for (const workout of workouts) items.push(workout)
-  for (const cardio of parseCardio(sections.cardio)) items.push(cardio)
+  const cardioSource = pause ? '' : sections.cardio
+  for (const cardio of parseCardio(cardioSource)) items.push(cardio)
   for (const supp of parseSupplements(sections.supplements)) items.push(supp)
 
   items.push({
@@ -1941,7 +1945,7 @@ export function buildTrackerSnapshot(
     period: 'morning',
     icon: '💧',
     title: 'Water Intake',
-    targetMl: parseWaterTarget({ cardio: sections.cardio, coachNotes: sections.coachNotes }, profile),
+    targetMl: parseWaterTarget({ cardio: cardioSource, coachNotes: sections.coachNotes }, profile),
     sortOrder: 10,
   })
 
@@ -1973,6 +1977,7 @@ export function buildTrackerSnapshot(
     items,
     dietDays: dietDays.length > 0 ? dietDays : undefined,
     workoutDays: workoutDays.length > 0 ? workoutDays : undefined,
+    ...(pause ? { workoutPausedUntil: pause.until } : {}),
   }
 }
 

@@ -9,6 +9,9 @@ type Body = {
   planId?: string
   checkinId?: string | null
   checkinWeek?: number | null
+  /** Coach confirmed in the plan editor that this delivery ends or starts a workout pause. */
+  resumeWorkout?: boolean
+  newWorkoutPause?: boolean
 }
 
 /**
@@ -95,7 +98,11 @@ export async function POST(request: Request) {
       coach_id: plan.coach_id,
     },
     // Explicit coach Deliver/Publish — do not block on the check-in human-touch wait.
-    { skipReplyWait: true }
+    {
+      skipReplyWait: true,
+      resumeWorkout: body.resumeWorkout === true,
+      newWorkoutPause: body.newWorkoutPause === true,
+    }
   )
 
   if (activateError) {

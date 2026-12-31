@@ -1,3 +1,4 @@
+import { isWorkoutPaused } from '@/lib/workout-pause'
 import { extractStepCount } from '@/lib/ai/cardio-steps'
 import { resolveClientCalorieTargets } from '@/lib/ai/calorie-targets'
 import {
@@ -90,6 +91,8 @@ export function evaluateHighFluxPlanReview(input: {
       })
     }
   }
+
+  if (isWorkoutPaused(input.workoutPlan)) return flags
 
   const stepTarget = parseStepTarget(
     [input.cardioPlan, input.workoutPlan, input.nutritionPlan].filter(Boolean).join('\n')

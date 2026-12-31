@@ -87,6 +87,7 @@ export async function POST(request: Request) {
     coachNote: body.coachNote,
     editSource: (coachInstruction ? 'coach' : 'client') as 'coach' | 'client',
     remakeFromScratch: body.remakeFromScratch === true,
+    workoutPause: coachInstruction ? ({ allow: true } as const) : undefined,
     clientName: client.name,
     clientId,
     profile: client,

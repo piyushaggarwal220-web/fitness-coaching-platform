@@ -82,6 +82,18 @@ import {
 } from '@/lib/ai/standing-coach-instructions'
 import { logAiGeneration } from '@/lib/ai/trace-log'
 import { createAdminClient } from '@/lib/supabase/admin'
+import {
+  buildPausedCardio,
+  buildPausedWorkout,
+  formatPauseDate,
+  isWorkoutPaused,
+  parseCardioPause,
+  parseWorkoutPause,
+  readWorkoutPauseRequest,
+  workoutStillPausedError,
+  type WorkoutPauseRequest,
+} from '@/lib/workout-pause'
+import { loadTrainingBeforePause } from '@/lib/workout-pause-history'
 import type { OnboardingProfile } from '@/types/database'
 
 export type PlanSectionKind = 'nutrition' | 'workout' | 'cardio'
@@ -104,6 +116,11 @@ export type EditPlanSectionInput = {
   /** Prior coach instructions that this edit must still honor. Loaded from logs when omitted. */
   standingPriorInstructions?: StandingCoachInstruction[] | null
   previousCalories?: number | null
+  /**
+   * Coach-only control over the workout pause. Omit for automated and client edits:
+   * they can never start or end a pause. Pass a request when the caller already read it.
+   */
+  workoutPause?: { allow: true } | { request: WorkoutPauseRequest | null }
   profile?: Pick<
     OnboardingProfile,
     | 'weight'
@@ -239,7 +256,76 @@ function planTextSimilarityLocal(a: string, b: string): number {
   return inter / Math.max(wa.size, wb.size)
 }
 
-export async function editPlanSection(input: EditPlanSectionInput): Promise<EditPlanSectionResult> {
+function pauseResult(revisedText: string, summary: string): EditPlanSectionResult {
+  return { revisedText, model: 'workout-pause', inputTokens: 0, outputTokens: 0, summary }
+}
+
+/** Handle pause and resume before any model call. Returns null to run the normal edit. */
+async function applyWorkoutPause(
+  input: EditPlanSectionInput
+): Promise<{ done: EditPlanSectionResult } | { next: EditPlanSectionInput } | null> {
+  if (input.section === 'nutrition') return null
+  const currentText = input.currentText.trim()
+  const control = input.workoutPause
+  const current =
+    input.section === 'workout' ? parseWorkoutPause(currentText) : parseCardioPause(currentText)
+  const request = !control
+    ? null
+    : 'request' in control
+      ? control.request
+      : input.remakeFromScratch
+        ? null
+        : readWorkoutPauseRequest(input.coachInstruction, { current })
+
+  if (request?.kind === 'invalid') throw new Error(request.error)
+  if (request?.kind === 'pause') {
+    if (input.section === 'cardio' && !current) {
+      throw new Error('Pause the workout section to stop training. Steps and cardio pause with it.')
+    }
+    const summary = `Workout, steps and cardio paused till ${formatPauseDate(request.until)}.`
+    return {
+      done: pauseResult(
+        input.section === 'workout' ? buildPausedWorkout(request) : buildPausedCardio(request),
+        summary
+      ),
+    }
+  }
+  if (!current) return null
+  if (request?.kind !== 'resume') throw new Error(workoutStillPausedError(current))
+
+  const previous = input.clientId
+    ? await loadTrainingBeforePause(createAdminClient(), input.clientId)
+    : null
+  if (input.section === 'cardio') {
+    if (previous?.cardio) {
+      return { done: pauseResult(previous.cardio, 'Brought back the steps and cardio from before the pause.') }
+    }
+    return { next: { ...input, currentText: '', coachInstruction: null, workoutPause: undefined } }
+  }
+  if (previous && !request.followUp) {
+    return { done: pauseResult(previous.workout, 'Workout resumed with the plan from before the pause.') }
+  }
+  if (!previous && !request.followUp) {
+    throw new Error(
+      'No earlier workout was found to resume. Add what you want, for example "resume workout and give a 4 day beginner plan".'
+    )
+  }
+  return {
+    next: {
+      ...input,
+      currentText: previous?.workout ?? '',
+      coachInstruction: request.followUp,
+      editSource: 'coach',
+      remakeFromScratch: false,
+      workoutPause: undefined,
+    },
+  }
+}
+
+export async function editPlanSection(original: EditPlanSectionInput): Promise<EditPlanSectionResult> {
+  const paused = await applyWorkoutPause(original)
+  if (paused && 'done' in paused) return paused.done
+  const input = paused ? paused.next : original
   const currentText = input.currentText.trim()
   const { instruction, source } = resolveEditInstruction(input)
 
@@ -667,7 +753,10 @@ export async function editPlanSection(input: EditPlanSectionInput): Promise<Edit
         }
         revisedText = aligned.text
 
-        if (input.section === 'workout' && countParsedWorkoutExercises(revisedText) === 0) {
+        if (
+          input.section === 'workout' &&
+          (isWorkoutPaused(revisedText) || countParsedWorkoutExercises(revisedText) === 0)
+        ) {
           const emptyWorkoutErr =
             'This workout rewrite has no trackable exercises. Write each training day with Warm-up, Main Workout, and exercises formatted as "Exercise Name: N sets x M reps". Do not write a refusal or empty placeholder.'
           if (attempt < maxAttempts - 1) {
@@ -870,7 +959,8 @@ function extractBothSections(raw: string): { nutritionPlan: string; workoutPlan:
 export async function editPlanForClientChange(
   input: EditPlanForClientChangeInput
 ): Promise<EditPlanForClientChangeResult> {
-  if (input.scope === 'diet') {
+  // While the coach has paused training, a combined request only changes the diet.
+  if (input.scope === 'diet' || (input.scope === 'both' && isWorkoutPaused(input.workoutText))) {
     const diet = await editPlanSection({
       section: 'nutrition',
       currentText: input.nutritionText,
@@ -1051,7 +1141,7 @@ export async function editPlanForClientChange(
     throw new ClaudeResponseError(alignedWorkout.error)
   }
   workoutPlan = alignedWorkout.text
-  if (countParsedWorkoutExercises(workoutPlan) === 0) {
+  if (isWorkoutPaused(workoutPlan) || countParsedWorkoutExercises(workoutPlan) === 0) {
     throw new ClaudeResponseError(
       'Workout revision has no trackable exercises after parsing. Refusing to overwrite live workout.'
     )

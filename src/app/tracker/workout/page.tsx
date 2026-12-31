@@ -3,6 +3,7 @@
 import { WorkoutModule } from '@/components/tracker/modules/WorkoutModule'
 import { TrackerModulePage } from '@/components/tracker/ModulePageGate'
 import { useTracker } from '@/components/tracker/context/TrackerContext'
+import { pausedTrackerMessage } from '@/lib/workout-pause'
 
 export default function WorkoutTrackerPage() {
   const { sections, day, scores, saving, error, patchCompletion, rebootNonce } = useTracker()
@@ -12,7 +13,11 @@ export default function WorkoutTrackerPage() {
     <TrackerModulePage
       title="Workout Tracker"
       isAvailable={hasWorkouts}
-      emptyMessage="No exercises found in your active plan yet. Open your plan to confirm the workout section, or ask your coach to add day sessions."
+      emptyMessage={
+        day?.snapshot.workoutPausedUntil
+          ? pausedTrackerMessage({ until: day.snapshot.workoutPausedUntil })
+          : "No exercises found in your active plan yet. Open your plan to confirm the workout section, or ask your coach to add day sessions."
+      }
     >
       {hasWorkouts && day && scores && sections && (
         <WorkoutModule

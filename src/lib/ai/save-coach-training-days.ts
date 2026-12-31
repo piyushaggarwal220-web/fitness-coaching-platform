@@ -1,6 +1,7 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { coachTrainingDaysProfilePatch } from '@/lib/ai/coach-training-days'
+import { isWorkoutPaused, isWorkoutPauseInstruction } from '@/lib/workout-pause'
 import type { OnboardingProfile } from '@/types/database'
 
 /**
@@ -11,6 +12,7 @@ export async function saveCoachTrainingDays(
   admin: SupabaseClient,
   input: { clientId: string; instruction: string; workout: string }
 ): Promise<void> {
+  if (isWorkoutPaused(input.workout) || isWorkoutPauseInstruction(input.instruction)) return
   // Read fresh: a diet edit in the same request may have just updated onboarding_data.
   const { data, error } = await admin
     .from('profiles')

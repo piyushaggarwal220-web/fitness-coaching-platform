@@ -4,6 +4,8 @@ export async function publishPlanViaApi(input: {
   planId: string
   checkinId?: string | null
   checkinWeek?: number | null
+  resumeWorkout?: boolean
+  newWorkoutPause?: boolean
 }): Promise<{ ok: true; planId: string; alreadyActive?: boolean } | { ok: false; error: string }> {
   try {
     const res = await fetch('/api/coach/ai-draft/publish', {
@@ -14,6 +16,8 @@ export async function publishPlanViaApi(input: {
         planId: input.planId,
         checkinId: input.checkinId ?? null,
         checkinWeek: input.checkinWeek ?? null,
+        resumeWorkout: input.resumeWorkout === true,
+        newWorkoutPause: input.newWorkoutPause === true,
       }),
     })
     const data = (await res.json().catch(() => null)) as {

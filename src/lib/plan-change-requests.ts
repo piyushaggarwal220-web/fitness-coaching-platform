@@ -16,6 +16,7 @@ import {
 import { encodePlanMeta } from '@/lib/plan-metadata'
 import { persistAiPlanDraft, updateAiPlanDraft, activatePlan } from '@/lib/plans'
 import { recoverWorkoutPlanFromHistory } from '@/lib/recover-workout-plan'
+import { isWorkoutPaused } from '@/lib/workout-pause'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { autoAssignCoachToClient } from '@/lib/coach-assignment'
 import { PLAN_CHANGE_DAILY_LIMIT } from '@/lib/plan-change-limits'
@@ -185,6 +186,20 @@ export async function createLockedPlanChangeRequest(input: {
   }
 
   const admin = createAdminClient()
+  if (input.scope === 'workout' && !input.queueForPlanner) {
+    const { data: live } = await admin
+      .from('plans')
+      .select('workout_plan')
+      .eq('id', input.activePlanId)
+      .maybeSingle()
+    if (isWorkoutPaused(live?.workout_plan)) {
+      return {
+        ok: false,
+        error: 'Your workout is paused right now. Message your coach when you are ready to start again.',
+        status: 409,
+      }
+    }
+  }
   const now = new Date().toISOString()
   const { data, error } = await admin
     .from('plan_change_requests')

@@ -3,6 +3,7 @@
  * earlier coach instructions unless the new request explicitly overrides them.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { isWorkoutPauseInstruction, withoutWorkoutPauseSentences } from '@/lib/workout-pause'
 
 export type StandingCoachInstruction = {
   text: string
@@ -56,12 +57,17 @@ function instructionFromRendered(output: unknown): { text: string; section: stri
   const textCandidates = [row.instruction, row.coachInstruction, row.standingInstruction, row.coachNote]
   const text = textCandidates.find((v): v is string => typeof v === 'string' && v.trim().length >= 4)
   if (!text || REMAKE_NOISE.test(text)) return null
+  const oneOff = isWorkoutPauseInstruction(text)
   const section =
     typeof row.section === 'string'
       ? row.section
       : typeof row.instructionSection === 'string'
         ? row.instructionSection
         : null
+  if (oneOff) {
+    const kept = section === 'nutrition' ? withoutWorkoutPauseSentences(text) : ''
+    return kept.length >= 4 ? { text: kept, section } : null
+  }
   return { text: text.trim(), section }
 }
 

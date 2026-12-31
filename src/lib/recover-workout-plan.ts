@@ -6,6 +6,7 @@ import {
   isUsableWorkoutPlan,
   workoutRevisionRejectReason,
 } from '@/lib/plan-body-kind'
+import { isWorkoutPaused } from '@/lib/workout-pause'
 
 function canCarryWorkout(text: string | null | undefined): boolean {
   if (isPlaceholderWorkoutPlan(text)) return true
@@ -19,7 +20,7 @@ export async function recoverWorkoutPlanFromHistory(
   current: string | null | undefined
 ): Promise<string> {
   const value = current?.trim() ?? ''
-  if (canCarryWorkout(value)) return value
+  if (isWorkoutPaused(value) || canCarryWorkout(value)) return value
 
   const { data: history } = await admin
     .from('plans')
@@ -35,7 +36,7 @@ export async function recoverWorkoutPlanFromHistory(
 }
 
 export function liveWorkoutRejectReason(text: string | null | undefined): string | null {
-  if (isPlaceholderWorkoutPlan(text)) return null
+  if (isPlaceholderWorkoutPlan(text) || isWorkoutPaused(text)) return null
   const bad = workoutRevisionRejectReason(text)
   if (bad) return bad
   if (countParsedWorkoutExercises(text ?? '') === 0) {

@@ -188,6 +188,8 @@ export type TrackerSnapshot = {
   dietDays?: TrackerPlanDayOption[]
   /** Available workout day options from the plan (when multi-day) */
   workoutDays?: TrackerPlanDayOption[]
+  /** Last paused day (YYYY-MM-DD) while the coach has paused training. */
+  workoutPausedUntil?: string
 }
 
 export type MealCompletion = { completed: boolean; notes?: string }

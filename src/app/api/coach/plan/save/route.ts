@@ -1,7 +1,15 @@
 import { NextResponse } from 'next/server'
 import { nutritionRevisionRejectReason } from '@/lib/plan-body-kind'
 import { refreshTodayTrackerAfterPlanPublish } from '@/lib/daily-tracker/service'
+import { AI_DRAFT_DELIVERY_STATE, activatePlan, getNextPlanVersion } from '@/lib/plans'
 import { liveWorkoutRejectReason } from '@/lib/recover-workout-plan'
+import {
+  buildPausedCardio,
+  isCardioPaused,
+  parseWorkoutPause,
+  workoutPauseDateError,
+} from '@/lib/workout-pause'
+import { isResumableWorkout, loadTrainingBeforePause } from '@/lib/workout-pause-history'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import type { Plan } from '@/types/database'
@@ -80,6 +88,62 @@ export async function POST(request: Request) {
   }
 
   const now = new Date().toISOString()
+  const wasPaused = parseWorkoutPause(plan.workout_plan)
+  const pause = parseWorkoutPause(workout)
+  let cardio = body.cardio_plan?.trim() || null
+
+  if (pause) {
+    cardio = buildPausedCardio(pause)
+    if (pause.until !== wasPaused?.until) {
+      const dateError = workoutPauseDateError(pause.until)
+      if (dateError) return NextResponse.json({ error: dateError }, { status: 422 })
+    }
+    // Save the pause as a new version so the current workout is kept for resuming.
+    if (plan.active && !wasPaused && isResumableWorkout(plan.workout_plan)) {
+      const { data: created, error: insertError } = await admin
+        .from('plans')
+        .insert({
+          client_id: clientId,
+          coach_id: coach.id,
+          title: body.title?.trim() || plan.title,
+          phase: body.phase?.trim() || null,
+          workout_plan: workout,
+          nutrition_plan: nutrition || null,
+          cardio_plan: cardio,
+          supplement_plan: body.supplement_plan?.trim() || null,
+          coach_notes: body.coach_notes?.trim() || plan.coach_notes || 'Your workout is paused for now.',
+          version: await getNextPlanVersion(admin, clientId),
+          ...AI_DRAFT_DELIVERY_STATE,
+          created_at: now,
+          updated_at: now,
+        })
+        .select('id')
+        .single()
+      if (insertError || !created) {
+        return NextResponse.json({ error: insertError?.message ?? 'Could not save the plan.' }, { status: 500 })
+      }
+      const published = await activatePlan(
+        admin,
+        { id: created.id as string, client_id: clientId, coach_id: coach.id },
+        { skipReplyWait: true, newWorkoutPause: true }
+      )
+      if (published.error) {
+        await admin.from('plans').delete().eq('id', created.id)
+        return NextResponse.json({ error: published.error }, { status: 422 })
+      }
+      return NextResponse.json({ success: true, planId: created.id, cardio_plan: cardio })
+    }
+  } else if (isCardioPaused(cardio)) {
+    try {
+      cardio = (await loadTrainingBeforePause(admin, clientId))?.cardio || null
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : 'Could not load the earlier cardio.' },
+        { status: 500 }
+      )
+    }
+  }
+
   const { data: saved, error: updateError } = await admin
     .from('plans')
     .update({
@@ -87,7 +151,7 @@ export async function POST(request: Request) {
       phase: body.phase?.trim() || null,
       workout_plan: workout || null,
       nutrition_plan: nutrition || null,
-      cardio_plan: body.cardio_plan?.trim() || null,
+      cardio_plan: cardio,
       supplement_plan: body.supplement_plan?.trim() || null,
       coach_notes: body.coach_notes?.trim() || null,
       updated_at: now,
@@ -108,5 +172,5 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({ success: true, planId: saved.id })
+  return NextResponse.json({ success: true, planId: saved.id, cardio_plan: saved.cardio_plan })
 }

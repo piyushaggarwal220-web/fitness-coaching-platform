@@ -29,6 +29,7 @@ import { clientFacingDietPlanText } from '@/lib/ai/nutrition-macro-sync'
 import { splitStepsAndCardioPlan } from '@/lib/cardio-plan-display'
 import { classifyPlanText, workoutRevisionRejectReason } from '@/lib/plan-body-kind';
 import { resolvePlanSectionsFromPlan } from '@/lib/plan-section-parser';
+import { formatPauseDate, hasWorkoutPauseEnded, parseWorkoutPause, pausedWorkoutForClient } from '@/lib/workout-pause'
 import { authenticateClient } from '@/lib/onboarding';
 import { createClient } from '@/lib/supabase/client';
 import { clientColors as colors, spacing } from '@/lib/design-tokens';
@@ -210,6 +211,8 @@ export default function ClientPlanPage() {
       ? rawWorkout
       : '')
 
+  const workoutPause = parseWorkoutPause(rawWorkout)
+
   const accordionItems = [
     {
       key: 'diet' as const,
@@ -223,10 +226,10 @@ export default function ClientPlanPage() {
     },
     {
       key: 'workout' as const,
-      title: 'Workout guidance',
+      title: workoutPause ? 'Workout guidance (paused)' : 'Workout guidance',
       icon: <Dumbbell size={20} />,
       // Show stored workout text as written (no reorder / rewrite).
-      content: workoutSource,
+      content: workoutPause ? pausedWorkoutForClient(rawWorkout) : workoutSource,
       emptyHint: isDigitalPlan
         ? 'Workout guidance is not included in this plan.'
         : 'Your coach hasn’t added a workout section yet.',
@@ -242,7 +245,7 @@ export default function ClientPlanPage() {
     },
     {
       key: 'steps' as const,
-      title: 'Daily step target',
+      title: workoutPause ? 'Steps and cardio (paused)' : 'Daily step target',
       icon: <StepsIcon size={20} />,
       content: splitStepsAndCardioPlan(sections.cardio).steps,
       emptyHint: isDigitalPlan ? '' : 'Your daily step target is being added.',
@@ -292,6 +295,11 @@ export default function ClientPlanPage() {
           <p style={{ margin: '8px 0 0', color: colors.textSecondary, fontSize: 16 }}>{plan.phase}</p>
         ) : null}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: spacing[2], marginTop: spacing[4], alignItems: 'center' }}>
+          {workoutPause && (
+            <span style={{ backgroundColor: colors.accentMuted, color: colors.accent, padding: '4px 12px', borderRadius: 999, fontSize: 13, fontWeight: 700 }}>
+              {hasWorkoutPauseEnded(workoutPause) ? 'Workout paused' : `Workout paused till ${formatPauseDate(workoutPause.until)}`}
+            </span>
+          )}
           {weekNumber != null && (
             <span style={{ backgroundColor: colors.accentMuted, color: colors.accent, padding: '4px 12px', borderRadius: 999, fontSize: 13, fontWeight: 700 }}>
               Week {weekNumber}

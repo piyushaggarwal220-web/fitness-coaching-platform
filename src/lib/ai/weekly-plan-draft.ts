@@ -28,6 +28,7 @@ import { applyLifestyleGuidance } from '@/lib/lifestyle-guidance'
 import { encodePlanMeta, planMatchesCheckin } from '@/lib/plan-metadata'
 import { getNextPlanVersion } from '@/lib/plans'
 import { recoverWorkoutPlanFromHistory } from '@/lib/recover-workout-plan'
+import { isWorkoutPaused } from '@/lib/workout-pause'
 import { sendNotification } from '@/lib/notifications/dispatcher'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { coachRequiresManualPlanDelivery } from '@/lib/coach-delivery-policy'
@@ -441,7 +442,11 @@ export async function generateWeeklyPlanDraft(input: {
 
     let workoutForm: PlanFormData
     let keptCurrentWorkout = false
-    try {
+    const workoutPaused = isWorkoutPaused(active?.workout_plan)
+    if (workoutPaused && active) {
+      keptCurrentWorkout = true
+      workoutForm = workoutFormFromActive(input.clientId, active)
+    } else try {
       const workoutResult = await generatePlan({
         profile: profileTyped,
         latestCheckin: checkinTyped,
@@ -559,7 +564,7 @@ export async function generateWeeklyPlanDraft(input: {
       profile: profileTyped,
     })
 
-    try {
+    if (!workoutPaused) try {
       const cardioResult = await generatePlan({
         profile: profileTyped,
         latestCheckin: checkinTyped,

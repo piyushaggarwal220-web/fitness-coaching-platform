@@ -3,6 +3,7 @@
  * Uses the published coach_message prompt when diet/workout notes are empty.
  */
 import { MODELS } from '@/lib/ai/config'
+import { isWorkoutPaused, parseWorkoutPause, workoutPauseMessageRule } from '@/lib/workout-pause'
 import { ClaudeResponseError } from '@/lib/ai/anthropic'
 import { calculateComplexityScore } from '@/lib/ai/complexity-score'
 import { getAllKnowledge } from '@/lib/ai/knowledge'
@@ -79,7 +80,11 @@ export async function generateClientCoachMessage(input: {
   const personalities =
     (input.profile.onboarding_data as { goals?: { coachPersonalities?: string[] } } | null)?.goals
       ?.coachPersonalities ?? null
-  const painRules = painReplyRules(input.checkin).join('\n')
+  const pause = parseWorkoutPause(contextPlan?.workout_plan)
+  const painRules = [
+    ...painReplyRules(input.checkin),
+    ...(pause ? [workoutPauseMessageRule(pause)] : []),
+  ].join('\n')
   const system = `${compiled.systemPrompt}\n\n${formatCoachPersonalityDirective(personalities)}\n\n${COACH_MESSAGE_OUTPUT_INSTRUCTIONS}${painRules ? `\n\n${painRules}` : ''}`
   const userPrompt = compiled.userPrompt
   const providerMode = getPlanProviderMode()
@@ -124,7 +129,9 @@ export async function ensureClientCoachMessage(input: {
   coachInstructions?: string | null
 }): Promise<string> {
   const existing = stripPlanMeta(input.mergedNotes).trim()
-  if (existing) return existing
+  // Diet-generator notes often push training, so a paused plan gets a fresh message.
+  const paused = isWorkoutPaused((input.draftPlan ?? input.activePlan)?.workout_plan)
+  if (existing && !paused) return existing
 
   try {
     return await generateClientCoachMessage(input)

@@ -7,6 +7,7 @@ import {
 } from '@/lib/ai/cardio-tiers'
 import { AI_DRAFT_DELIVERY_STATE, activatePlan, getNextPlanVersion } from '@/lib/plans'
 import { recoverWorkoutPlanFromHistory } from '@/lib/recover-workout-plan'
+import { isWorkoutPaused } from '@/lib/workout-pause'
 
 type OnboardingData = {
   training?: Record<string, unknown> | null
@@ -100,6 +101,11 @@ export async function republishActivePlanCardio(
     .maybeSingle()
   if (activeError) return { ok: false, error: activeError.message }
   if (!active) return { ok: true, alreadyAnswered: false, republished: false, planId: null }
+
+  // The saved answer is applied when the coach resumes the workout.
+  if (isWorkoutPaused(active.workout_plan)) {
+    return { ok: true, alreadyAnswered: false, republished: false, planId: active.id }
+  }
 
   const nextCardio = ensureElevatedHeartRateCardio(
     {

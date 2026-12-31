@@ -1,6 +1,7 @@
 import { tidyWorkoutPlanText } from '@/lib/ai/workout-tidy'
 import { clientCoachNotes } from '@/lib/plan-metadata'
 import { classifyPlanText, partitionPlanText, separateSwappedPlanSections } from '@/lib/plan-body-kind'
+import { buildPausedCardio, parseWorkoutPause } from '@/lib/workout-pause'
 import type { Plan, PlanFormData } from '@/types/database'
 
 export type ParsedPlanSections = {
@@ -198,6 +199,11 @@ export function resolvePlanSections(input: {
   cardio_plan?: string | null
   coach_notes?: string | null
 }): ParsedPlanSections {
+  const pause = parseWorkoutPause(input.workout_plan)
+  if (pause) {
+    const rest = resolvePlanSections({ ...input, workout_plan: '', cardio_plan: '' })
+    return { ...rest, workout: normalizeText(input.workout_plan), cardio: buildPausedCardio(pause) }
+  }
   const nutrition = normalizeText(input.nutrition_plan)
   const workout = normalizeText(input.workout_plan)
   const supplementsExplicit = normalizeText(input.supplement_plan)

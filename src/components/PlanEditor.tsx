@@ -6,7 +6,16 @@ import {
   PlanSectionAiEditModal,
 } from '@/components/coach/PlanSectionAiEditModal';
 import { PlanRemakeAiModal } from '@/components/coach/PlanRemakeAiModal';
+import { WorkoutPauseControls } from '@/components/coach/WorkoutPauseControls';
 import { coachPageStyles as styles } from '@/lib/coach-page-styles';
+import {
+  buildPausedCardio,
+  isCardioPaused,
+  isWorkoutPaused,
+  parseWorkoutPause,
+  type TrainingSections,
+} from '@/lib/workout-pause';
+import { isResumableWorkout } from '@/lib/workout-pause-history';
 import { colors } from '@/lib/coach-theme';
 import type { PlanSectionKind } from '@/lib/ai/edit-plan-section';
 import type { ClientProfile, PlanFormData } from '@/types/database';
@@ -14,7 +23,9 @@ import type { ClientProfile, PlanFormData } from '@/types/database';
 type PlanEditorProps = {
   form: PlanFormData;
   onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => void;
-  onFormPatch?: (patch: Partial<PlanFormData>) => void;
+  onFormPatch?: (patch: Partial<PlanFormData>, message?: string) => void;
+  /** Training delivered before the current workout pause. */
+  trainingBeforePause?: TrainingSections | null;
   clients?: Pick<ClientProfile, 'id' | 'name' | 'email'>[];
   clientLocked?: boolean;
   /** When set, shows Edit with AI on workout, nutrition, and cardio */
@@ -28,6 +39,7 @@ export function PlanEditor({
   form,
   onChange,
   onFormPatch,
+  trainingBeforePause = null,
   clients,
   clientLocked,
   enableAiEdit = false,
@@ -38,6 +50,30 @@ export function PlanEditor({
   const [remakeOpen, setRemakeOpen] = useState(false);
   const clientId = form.client_id?.trim() || '';
   const canAiEdit = enableAiEdit && Boolean(clientId) && Boolean(onFormPatch);
+  const [unsavedTraining, setUnsavedTraining] = useState<TrainingSections | null>(null);
+  const previousTraining = unsavedTraining ?? trainingBeforePause;
+
+  const rememberTraining = () => {
+    if (!isResumableWorkout(form.workout_plan)) return;
+    setUnsavedTraining({
+      workout: form.workout_plan,
+      cardio: isCardioPaused(form.cardio_plan) ? '' : form.cardio_plan,
+    });
+  };
+
+  /** Keep steps and cardio in step with a paused or resumed workout. */
+  const withCardioFor = (patch: Partial<PlanFormData>): Partial<PlanFormData> => {
+    if (patch.workout_plan === undefined) return patch;
+    const pause = parseWorkoutPause(patch.workout_plan);
+    if (pause) {
+      rememberTraining();
+      return { ...patch, cardio_plan: buildPausedCardio(pause) };
+    }
+    if (isCardioPaused(patch.cardio_plan ?? form.cardio_plan)) {
+      return { ...patch, cardio_plan: previousTraining?.cardio ?? '' };
+    }
+    return patch;
+  };
 
   useEffect(() => {
     if (!canAiEdit || !initialAiSection) return;
@@ -99,6 +135,16 @@ export function PlanEditor({
           ) : undefined
         }
       >
+        {canAiEdit && (
+          <WorkoutPauseControls
+            workout={form.workout_plan}
+            previous={previousTraining}
+            onApply={(next, message) => {
+              if (isWorkoutPaused(next.workout)) rememberTraining();
+              onFormPatch?.({ workout_plan: next.workout, cardio_plan: next.cardio }, message);
+            }}
+          />
+        )}
         <textarea name="workout_plan" value={form.workout_plan} onChange={onChange} rows={8} style={styles.textarea} placeholder="Exercises, sets, reps, schedule..." />
       </Field>
       <Field
@@ -134,7 +180,11 @@ export function PlanEditor({
           open
           onClose={() => setRemakeOpen(false)}
           onApply={(patch) => {
-            onFormPatch?.(patch)
+            onFormPatch?.(
+              isWorkoutPaused(form.workout_plan)
+                ? { ...patch, workout_plan: form.workout_plan, cardio_plan: form.cardio_plan }
+                : patch
+            )
             setRemakeOpen(false)
           }}
         />
@@ -159,7 +209,7 @@ export function PlanEditor({
                 ? { nutrition_plan: revisedText }
                 : aiSection === 'cardio'
                   ? { cardio_plan: revisedText }
-                  : { workout_plan: revisedText }
+                  : withCardioFor({ workout_plan: revisedText })
             );
           }}
         />

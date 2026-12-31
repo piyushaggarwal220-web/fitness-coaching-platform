@@ -10,6 +10,7 @@ import {
   tierKeepsSteps,
 } from '@/lib/ai/cardio-tiers'
 import { encodePlanMeta, parsePlanMeta, stripPlanMeta } from '@/lib/plan-metadata'
+import { buildPausedCardio, parseWorkoutPause } from '@/lib/workout-pause'
 
 export const SLEEP_WATER_HEADER = 'Sleep and water'
 
@@ -123,6 +124,18 @@ export function applyLifestyleGuidance(
   addedElevatedCardio: boolean
   addedSleepWater: boolean
 } {
+  const pause = parseWorkoutPause(plan.workout_plan)
+  if (pause) {
+    const notes = withSleepWaterGuidance(plan.coach_notes ?? '', profile)
+    return {
+      cardio_plan: buildPausedCardio(pause),
+      coach_notes: notes,
+      addedSteps: false,
+      addedElevatedCardio: false,
+      addedSleepWater: stripPlanMeta(notes) !== stripPlanMeta(plan.coach_notes ?? ''),
+    }
+  }
+
   const habit = profile.onboarding_data?.lifestyle?.dailySteps
   const existingSteps = extractStepCount(plan.cardio_plan)
   // Always a real tier: answered clients keep theirs, unanswered get the default elevated tier.

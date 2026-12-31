@@ -19,6 +19,8 @@ import {
   nutritionRevisionRejectReason,
   workoutRevisionRejectReason,
 } from '@/lib/plan-body-kind'
+import { isCardioPaused, isWorkoutPaused } from '@/lib/workout-pause'
+import { trainingForPublish } from '@/lib/workout-pause-history'
 import type { Plan, PlanFormData } from '@/types/database'
 
 export const INITIAL_PLAN_FORM: PlanFormData = {
@@ -124,7 +126,14 @@ export async function syncPlanDeliveredFlag(
 export async function activatePlan(
   supabase: SupabaseClient,
   plan: Pick<Plan, 'id' | 'client_id' | 'coach_id'>,
-  options?: { skipReplyWait?: boolean; digitalAutoPublish?: boolean }
+  options?: {
+    skipReplyWait?: boolean
+    digitalAutoPublish?: boolean
+    /** Coach ended the workout pause. Every other publish keeps a live pause. */
+    resumeWorkout?: boolean
+    /** Coach asked for the pause on this plan just now. */
+    newWorkoutPause?: boolean
+  }
 ): Promise<{ error: string | null }> {
   const { data: client, error: clientError } = await supabase
     .from('profiles')
@@ -169,8 +178,43 @@ export async function activatePlan(
     }
   }
 
-  const workoutText = fullPlan.workout_plan?.trim() ?? ''
-  if (workoutText && !isPlaceholderWorkoutPlan(workoutText)) {
+  const { data: previousActive, error: previousError } = await supabase
+    .from('plans')
+    .select('nutrition_plan, workout_plan, cardio_plan')
+    .eq('client_id', plan.client_id)
+    .eq('active', true)
+    .neq('id', plan.id)
+    .limit(1)
+    .maybeSingle()
+  if (previousError) return { error: previousError.message }
+
+  const incoming = {
+    workout: fullPlan.workout_plan?.trim() ?? '',
+    cardio: fullPlan.cardio_plan ?? '',
+  }
+  let training = incoming
+  if (isWorkoutPaused(incoming.workout) || isWorkoutPaused(previousActive?.workout_plan) || isCardioPaused(incoming.cardio)) {
+    try {
+      training = await trainingForPublish(supabase, {
+        clientId: plan.client_id,
+        planId: plan.id,
+        next: incoming,
+        live: previousActive
+          ? { workout: previousActive.workout_plan ?? '', cardio: previousActive.cardio_plan ?? '' }
+          : null,
+        resume: options?.resumeWorkout,
+        newPause: options?.newWorkoutPause,
+      })
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Could not check the workout pause.' }
+    }
+    if (options?.resumeWorkout && !training.workout) {
+      return { error: 'No earlier workout was found to resume. Add a workout in the plan editor.' }
+    }
+  }
+  const workoutText = training.workout
+  const workoutChanged = workoutText !== incoming.workout
+  if (workoutText && !isPlaceholderWorkoutPlan(workoutText) && !isWorkoutPaused(workoutText)) {
     const badWorkout = workoutRevisionRejectReason(workoutText)
     const { countParsedWorkoutExercises } = await import('@/lib/daily-tracker/parser')
     if (badWorkout || countParsedWorkoutExercises(workoutText) === 0) {
@@ -213,10 +257,10 @@ export async function activatePlan(
   }
   const lifestyle = applyLifestyleGuidance(
     {
-      cardio_plan: fullPlan.cardio_plan,
+      cardio_plan: training === incoming ? fullPlan.cardio_plan : training.cardio,
       coach_notes: publishPrep.notes,
       nutrition_plan: fullPlan.nutrition_plan,
-      workout_plan: fullPlan.workout_plan,
+      workout_plan: workoutChanged ? workoutText : fullPlan.workout_plan,
     },
     client
   )
@@ -235,15 +279,6 @@ export async function activatePlan(
   // Always normalize draft-looking titles on deliver so bulk cleanups cannot
   // mistake a coach-published plan for an unfinished AI draft again.
   const publishedTitle = formatPublishedPlanTitle(fullPlan, isUpdate)
-
-  const { data: previousActive } = await supabase
-    .from('plans')
-    .select('nutrition_plan')
-    .eq('client_id', plan.client_id)
-    .eq('active', true)
-    .neq('id', plan.id)
-    .limit(1)
-    .maybeSingle()
 
   const { data: lockedEdit } = await supabase
     .from('plan_change_requests')
@@ -286,6 +321,7 @@ export async function activatePlan(
       title: publishedTitle,
       coach_notes: publishNotes,
       cardio_plan: lifestyle.cardio_plan,
+      ...(workoutChanged ? { workout_plan: workoutText || null } : {}),
       delivered_at: deliveredAt,
       updated_at: deliveredAt,
     })

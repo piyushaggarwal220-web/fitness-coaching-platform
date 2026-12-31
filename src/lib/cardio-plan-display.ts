@@ -1,8 +1,12 @@
+import { parseCardioPause } from '@/lib/workout-pause'
+
 /** Split a stored cardio plan into a step target and a separate cardio target. */
 export function splitStepsAndCardioPlan(text: string | null | undefined): {
   steps: string
   cardio: string
 } {
+  if (parseCardioPause(text)) return { steps: (text ?? '').trim(), cardio: '' }
+
   const lines = (text ?? '')
     .replace(/\r\n/g, '\n')
     .split('\n')

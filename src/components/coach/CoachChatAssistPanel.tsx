@@ -287,7 +287,7 @@ export function CoachChatAssistPanel({
               onChange={(event) => setComment(event.target.value)}
               rows={4}
               maxLength={1500}
-              placeholder="What the plan should change, or what to leave alone."
+              placeholder='What the plan should change, or what to leave alone. For an injury: "pause workout for 1 month" or "resume workout".'
               style={fieldStyle}
             />
             {error ? <p style={{ margin: '8px 0 0', fontSize: 13, color: '#9f1239' }}>{error}</p> : null}

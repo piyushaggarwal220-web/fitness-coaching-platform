@@ -369,18 +369,84 @@ export function dietScanOptionsFromProfile(profile: DietScanProfile | null | und
   }
 }
 
+const PROTEIN_TERMS = {
+  eggs: String.raw`eggs?`,
+  fish: String.raw`fish|seafood|prawn|shrimp`,
+  chicken: String.raw`chicken|mutton|meat`,
+} as const
+
+const SWAP_TARGET_TERMS = {
+  eggs: String.raw`eggs?|omelett?es?`,
+  fish: String.raw`fish|seafood|prawns?|shrimps?`,
+  chicken: String.raw`chicken|mutton|meat`,
+  whey: String.raw`whey`,
+} as const
+
+const NEGATED_BEFORE = /(?:\b(?:not|never|cannot|without|avoid|stop|no)\b|n't\b|\b(?:dont|doesnt|cant|wont|shouldnt)\b)[^,;]{0,20}$/i
+const TARGET_END = /\b(?:instead|rather|in\s+place|in\s+lieu|than|because|since|as\s+(?:he|she|they|the)|but|while|whereas|except|exclud\w*|avoid\w*|without|no|not|never|unless|if|which|that|who|like|similar|equivalent|compar\w*|same|match\w*|replac\w*|substitut\w*|alternativ\w*|remov\w*|keep\w*|leav\w*|maintain\w*|preserv\w*|ensur\w*|at|on|for|during|from|when|where|he|she|they|client|dislik\w*|allerg\w*|hat(?:e|es)|intoleran\w*)\b|[;:(]/i
+
+/** Foods named on the receiving side of a swap or a plain "give him chicken". */
+function requestedFoodPhrases(instruction: string): string[] {
+  const phrases: string[] = []
+  const take = (sentence: string, verbAt: number, target: string) => {
+    if (NEGATED_BEFORE.test(sentence.slice(0, verbAt))) return
+    const end = target.search(TARGET_END)
+    phrases.push((end >= 0 ? target.slice(0, end) : target).slice(0, 80))
+  }
+  const text = instruction.replace(/[’‘]/g, "'")
+  for (const sentence of text.split(/[.!?\n;]+/)) {
+    const patterns: RegExp[] = [
+      // "replace tofu with chicken", "tofu should be replaced by eggs"
+      /\bswap(?:s|ped|ping)?\b(?:\s+out)?[^;]{0,60}?\bfor\b(?=(.*))/gi,
+      /\b(?:replac(?:e|es|ed|ing)|swap(?:s|ped|ping)?|exchang(?:e|es|ed|ing))\b(?:\s+out)?[^;]{0,80}?\b(?:with|by|into|using)\b(?=(.*))/gi,
+      /\bsubstitut(?:e|es|ed|ing)\b[^;]{1,60}?\b(?:with|by)\b(?=(.*))/gi,
+      /\b(?:chang(?:e|es|ed|ing)|switch(?:es|ed|ing)?|convert(?:s|ed|ing)?)\b[^;,]{0,60}?\b(?:to|into)\b(?=(.*))/gi,
+      /\b(?:giv(?:e|ing)|serv(?:e|ing)|introduc(?:e|ing)|provid(?:e|ing)|offer(?:ing)?|swap(?:ping)?\s+in|bring(?:ing)?\s+in)\b(?=(.*))/gi,
+    ]
+    for (const re of patterns) {
+      for (const match of sentence.matchAll(re)) take(sentence, match.index ?? 0, match[1]!)
+    }
+    // "substitute chicken for tofu"
+    for (const match of sentence.matchAll(/\bsubstitut(?:e|es|ed|ing)\s+([^;,]{1,40}?)\s+for\b/gi)) {
+      take(sentence, match.index ?? 0, match[1]!)
+    }
+    // "chicken instead of tofu"
+    for (const match of sentence.matchAll(/([^,;]{1,50}?)\s+(?:instead\s+of|in\s+place\s+of|in\s+lieu\s+of)\b/gi)) {
+      const before = match[1]!
+      if (/\b(?:not|never|cannot|without|avoid|no)\b|n't\b|\bdont\b/i.test(before)) continue
+      if (/\b(?:replac|swap|remov|exclud|omit|skip|stop|drop)/i.test(before)) continue
+      phrases.push(before)
+    }
+  }
+  return phrases
+}
+
+function instructionSwapsIn(instruction: string, kind: keyof typeof SWAP_TARGET_TERMS): boolean {
+  const term = new RegExp(String.raw`\b(?:${SWAP_TARGET_TERMS[kind]})\b`, 'i')
+  return requestedFoodPhrases(instruction).some((phrase) => {
+    const cleaned = phrase
+      .replace(/\b(?:vegan|veg|vegetarian|mock|soya?|plant[- ]based|jackfruit|coconut|imitation)\s+(?:chicken|meat|eggs?|fish|keema)\b/gi, ' ')
+      .replace(/\b(?:chicken|meat|eggs?|fish)[- ](?:free|less|alternatives?|substitutes?|replacements?|swaps?)\b/gi, ' ')
+      .replace(/\b(?:fish|cod\s+liver)\s+oil\b/gi, ' ')
+    return term.test(cleaned)
+  })
+}
+
 function instructionAddsProtein(
   instruction: string,
   kind: 'eggs' | 'fish' | 'chicken'
 ): boolean {
   const ask = instruction.trim()
   if (!ask) return false
-  const term =
-    kind === 'eggs'
-      ? String.raw`eggs?`
-      : kind === 'fish'
-        ? String.raw`fish|seafood|prawn|shrimp`
-        : String.raw`chicken|mutton|meat`
+  if (instructionSwapsIn(ask, kind)) return true
+  const term = PROTEIN_TERMS[kind]
+  // "use paneer instead of chicken" and "add dal, no eggs" do not ask for that protein.
+  const list = String.raw`(?:any\s+)?(?:[a-z]+\s*(?:,|or|and|/)\s*){0,3}(?:${term})\b`
+  const positive = ask
+    .replace(/[’‘]/g, "'")
+    .replace(new RegExp(String.raw`\b(?:instead\s+of|rather\s+than|in\s+place\s+of|without|avoid(?:ing)?|exclud(?:e|ing)|remov(?:e|ing)|no|never|not)\s+${list}`, 'gi'), ' ')
+    .replace(new RegExp(String.raw`\b(?:replac(?:e|ing)|swap(?:ping)?)\s+(?:all\s+|the\s+)?${list}(?=[^.]{0,40}\b(?:with|by)\b)`, 'gi'), ' ')
+    .replace(new RegExp(String.raw`\b(?:${term})\b\s+(?:is\s+|are\s+)?(?:not|never)\s+(?:allowed|ok|okay)\b`, 'gi'), ' ')
   // "can have fish and egg", "add eggs", "include fish in the diet"
   const patterns = [
     new RegExp(
@@ -393,7 +459,17 @@ function instructionAddsProtein(
     ),
     new RegExp(String.raw`\bcan (?:have|eat|take)\b[\s\S]{0,40}\b(?:${term})\b`, 'i'),
   ]
-  return patterns.some((re) => re.test(ask))
+  return patterns.some((re) => re.test(positive))
+}
+
+function instructionAddsWhey(instruction: string): boolean {
+  if (instructionSwapsIn(instruction, 'whey')) return true
+  for (const sentence of instruction.replace(/[’‘]/g, "'").split(/[.!?\n;]+/)) {
+    for (const match of sentence.matchAll(/\b(?:add(?:ing)?|includ(?:e|ing)|allow(?:ing)?|start(?:ing)?)\s+(?:(?:a|an|the|his|her|their|one|two|\d+|scoops?|of|daily)\s+)*(?:(?!(?:no|not|without|less)\b)[a-z]+\s+)?whey\b/gi)) {
+      if (!NEGATED_BEFORE.test(sentence.slice(0, match.index))) return true
+    }
+  }
+  return false
 }
 
 /**
@@ -419,7 +495,10 @@ export function resolveCoachEditDietSafetyContext(
     fishAllowedDays: null,
   }
 
+  const addsWhey = scan.wheyProtein === 'no' && instructionAddsWhey(instruction)
+
   if (!addsEggs && !addsFish && !addsChicken) {
+    if (addsWhey) return { preference, scan: { ...coachUnlockedScan, wheyProtein: 'yes' }, expanded: true }
     return { preference, scan: coachUnlockedScan, expanded: false }
   }
 
@@ -434,6 +513,10 @@ export function resolveCoachEditDietSafetyContext(
 
   const nextScan: DietScanOptions = { ...coachUnlockedScan }
   let expanded = nextPreference !== preference
+  if (addsWhey) {
+    nextScan.wheyProtein = 'yes'
+    expanded = true
+  }
   const fishDaysBlankOrNa =
     dayCountIsZero(nextScan.fishDaysPerWeek) ||
     !String(nextScan.fishDaysPerWeek ?? '').trim() ||

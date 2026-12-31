@@ -4,6 +4,8 @@
  * and a diet field sometimes opens with a training schedule.
  */
 
+import { isWorkoutPaused } from '@/lib/workout-pause'
+
 export type PlanBodyKind = 'diet' | 'workout' | 'mixed' | 'unclear'
 
 const DIET_HEADER =
@@ -131,6 +133,9 @@ export function separateSwappedPlanSections(
 ): { diet: string; workout: string } {
   let diet = dietIn.trim()
   let workout = workoutIn.trim()
+  if (isWorkoutPaused(workout)) {
+    return { diet: separateSwappedPlanSections(diet, '').diet, workout }
+  }
   const dietClass = classifyPlanText(diet)
   const workoutClass = classifyPlanText(workout)
 
@@ -234,6 +239,7 @@ export function isUsableWorkoutPlan(text: string | null | undefined): boolean {
 export function workoutRevisionRejectReason(text: string | null | undefined): string | null {
   const value = text?.trim() ?? ''
   if (isPlaceholderWorkoutPlan(value)) return null
+  if (isWorkoutPaused(value)) return null
 
   const hasSets = /\d+\s*sets?\s*[x×]/i.test(value) || /\b\d+\s*[x×]\s*\d+\b/.test(value)
   const hasMain = /main workout\s*:/i.test(value)

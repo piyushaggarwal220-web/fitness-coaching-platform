@@ -5,9 +5,22 @@ import { buildCoachEditDietProfilePatch } from '@/lib/ai/diet-preference-guard'
 import { editPlanSection } from '@/lib/ai/edit-plan-section'
 import { generateOpenAIResponse } from '@/lib/ai/openai'
 import { saveCoachTrainingDays } from '@/lib/ai/save-coach-training-days'
-import { editedSectionMismatch, sectionsToEdit } from '@/lib/coach-chat-plan-sections'
+import {
+  chatPauseAlsoEditsDiet,
+  chatWorkoutPauseRequest,
+  editedSectionMismatch,
+  sectionsToEdit,
+} from '@/lib/coach-chat-plan-sections'
 import { recoverWorkoutPlanFromHistory } from '@/lib/recover-workout-plan'
 import { activatePlan, getNextPlanVersion } from '@/lib/plans'
+import {
+  formatPauseDate,
+  parseWorkoutPause,
+  WORKOUT_RESUME_COACH_NOTE,
+  workoutPauseCoachNote,
+  workoutPauseMessageRule,
+  workoutStillPausedError,
+} from '@/lib/workout-pause'
 import type { OnboardingProfile, Plan } from '@/types/database'
 
 type AssistDecision = {
@@ -18,6 +31,8 @@ type AssistDecision = {
   instruction: string
   coachNote: string
   summary: string
+  /** How long to stop all training, or '' when training continues. */
+  workoutPause: string
 }
 
 function clip(value: string | null | undefined, max: number): string {
@@ -238,6 +253,7 @@ function parseDecision(raw: string): AssistDecision {
     instruction: typeof parsed.instruction === 'string' ? parsed.instruction.trim() : '',
     coachNote: typeof parsed.coachNote === 'string' ? parsed.coachNote.trim() : '',
     summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : '',
+    workoutPause: typeof parsed.workoutPause === 'string' ? parsed.workoutPause.trim() : '',
   }
 }
 
@@ -263,9 +279,14 @@ export async function publishPlanFromCoachChat(
   }
 
   const hasSelectedMessages = input.messageIds.length > 0
+  const currentPause = parseWorkoutPause(context.plan.workout_plan)
   const decisionPrompt = {
     systemPrompt: [
-      'Return JSON only, with keys updatePlan, instruction, coachNote, summary, touchesNutrition, touchesWorkout.',
+      'Return JSON only, with keys updatePlan, instruction, coachNote, summary, touchesNutrition, touchesWorkout, workoutPause.',
+      'workoutPause is a string for how long ALL training should stop, such as "1 month", "10 days" or "till 20 Jan". Set it only when the coach asks to pause or stop the whole workout, or when selected messages say a doctor advised bed rest or complete rest from exercise for a stated time. Then also set updatePlan and touchesWorkout true. Otherwise set workoutPause to "". Ordinary pain, soreness, travel, or a request for lighter or home workouts is not a pause.',
+      currentPause
+        ? `${workoutPauseMessageRule(currentPause)} Set touchesWorkout false unless the request is about changing, extending or ending that pause.`
+        : '',
       'Keep every value on one line. Do not put raw line breaks inside strings.',
       'summary is a private note for the coach, at most 60 words.',
       hasSelectedMessages
@@ -297,17 +318,36 @@ export async function publishPlanFromCoachChat(
     generated = await generateOpenAIResponse({ ...decisionPrompt, maxTokens: 8000 })
     decision = parseDecision(generated.text)
   }
-  const summary = decision.summary || 'No summary was returned.'
+  let summary = decision.summary || 'No summary was returned.'
   const instruction = [decision.instruction, coachComment ? `Coach comment: ${coachComment}` : '']
     .filter(Boolean)
     .join(' ')
-  if ((!decision.updatePlan && !coachComment) || !instruction) {
+  const pauseRequest = chatWorkoutPauseRequest({
+    coachComment,
+    instruction: decision.instruction,
+    modelPause: decision.workoutPause,
+    current: currentPause,
+  })
+  if (pauseRequest?.kind === 'invalid') throw new Error(pauseRequest.error)
+  if (!pauseRequest && ((!decision.updatePlan && !coachComment) || !instruction)) {
     return { updated: false, planId: null, summary }
   }
 
   const active = context.plan
   // Only rewrite the sections the request is about. A diet change must never rewrite the workout.
-  const { nutrition: touchesNutrition, workout: touchesWorkout } = sectionsToEdit(decision, instruction)
+  let { nutrition: touchesNutrition, workout: touchesWorkout } = sectionsToEdit(decision, instruction)
+  if (pauseRequest) {
+    touchesWorkout = true
+    touchesNutrition = chatPauseAlsoEditsDiet(decision.touchesNutrition, instruction)
+    summary =
+      pauseRequest.kind === 'pause'
+        ? `Paused the workout, steps and cardio till ${formatPauseDate(pauseRequest.until)}. ${touchesNutrition ? 'The diet was updated too.' : 'The diet is unchanged.'} Write "resume workout" here to bring training back.`
+        : `Resumed the workout, steps and cardio.${touchesNutrition ? ' The diet was updated too.' : ''}`
+  } else if (currentPause && touchesWorkout) {
+    if (!touchesNutrition) throw new Error(workoutStillPausedError(currentPause))
+    touchesWorkout = false
+    summary = `${summary} The workout is still paused till ${formatPauseDate(currentPause.until)}. Write "resume workout" to bring it back.`
+  }
   if (!touchesNutrition && !touchesWorkout) {
     return { updated: false, planId: null, summary }
   }
@@ -323,7 +363,12 @@ export async function publishPlanFromCoachChat(
     ? await editPlanSection({ section: 'nutrition', currentText: active.nutrition_plan ?? '', ...shared })
     : null
   const workout = touchesWorkout
-    ? await editPlanSection({ section: 'workout', currentText: active.workout_plan ?? '', ...shared })
+    ? await editPlanSection({
+        section: 'workout',
+        currentText: active.workout_plan ?? '',
+        ...shared,
+        workoutPause: { request: pauseRequest },
+      })
     : null
   const nutritionText = nutrition?.revisedText ?? active.nutrition_plan ?? ''
   let workoutText = workout?.revisedText ?? active.workout_plan ?? ''
@@ -359,7 +404,15 @@ export async function publishPlanFromCoachChat(
 
   const now = new Date().toISOString()
   const version = await getNextPlanVersion(admin, input.clientId)
-  const coachNote = decision.coachNote || 'Your plan is updated from what you sent in chat.'
+  const pauseNote =
+    pauseRequest?.kind === 'pause'
+      ? workoutPauseCoachNote(pauseRequest)
+      : pauseRequest?.kind === 'resume'
+        ? WORKOUT_RESUME_COACH_NOTE
+        : ''
+  const coachNote = pauseNote
+    ? [pauseNote, touchesNutrition ? decision.coachNote : ''].filter(Boolean).join('\n\n')
+    : decision.coachNote || 'Your plan is updated from what you sent in chat.'
   const { data: created, error: insertError } = await admin
     .from('plans')
     .insert({
@@ -382,11 +435,18 @@ export async function publishPlanFromCoachChat(
 
   if (insertError || !created) throw new Error(insertError?.message ?? 'The updated plan could not be saved.')
 
-  const published = await activatePlan(admin, {
-    id: created.id as string,
-    client_id: input.clientId,
-    coach_id: input.coachId,
-  })
+  const published = await activatePlan(
+    admin,
+    {
+      id: created.id as string,
+      client_id: input.clientId,
+      coach_id: input.coachId,
+    },
+    {
+      resumeWorkout: pauseRequest?.kind === 'resume',
+      newWorkoutPause: pauseRequest?.kind === 'pause',
+    }
+  )
   if (published.error) {
     await admin.from('plans').delete().eq('id', created.id)
     throw new Error(published.error)
