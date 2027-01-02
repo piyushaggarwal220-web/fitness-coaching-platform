@@ -13,6 +13,10 @@ import {
 import { compactTrackerSnapshotForStorage, hydrateTrackerSnapshot } from '../src/lib/daily-tracker/display'
 import { getCurrentExercise } from '../src/lib/daily-tracker/exercise-utils'
 import { calculateTrackerScores } from '../src/lib/daily-tracker/scores'
+import {
+  sleepHoursFromBedAndWake,
+  withDerivedSleepHours,
+} from '../src/lib/daily-tracker/sleep-duration'
 import { getOrCreateTodayTracker, trackerCompletionWritePayload } from '../src/lib/daily-tracker/service'
 import { applyTrackerDraft } from '../src/lib/daily-tracker/tracker-draft'
 import { formatPlanDayHeadersForClient } from '../src/lib/plan-day-labels'
@@ -1367,7 +1371,7 @@ Day 7 (Sunday): Active Recovery`,
 }
 
 {
-  assert('parser version rebuilds stored tracker days', TRACKER_PARSER_VERSION === 25)
+  assert('parser version rebuilds stored tracker days', TRACKER_PARSER_VERSION === 26)
   const liveDiet = `Day 3 (Wednesday)
 Breakfast, 10:00
 Have 60g oats.
@@ -1594,6 +1598,139 @@ Existing meals, quantities, training, running, steps, and schedule remain unchan
     mealWorkouts.every((item) => item.focus !== 'Rest day') && mealWorkouts.length === 0
   )
 }
+
+{
+  const clockDiet = `Day 6 (Saturday)
+Breakfast at 08:30: 3 eggs and toast
+Lunch at 13:10: rice and dal
+Snacks at 16:30: peanuts and fruit
+Dinner at 21:00: roti and paneer
+Before bed at 22:15 PM: milk`
+  const clockSnap = buildTrackerSnapshot({
+    ...planV1,
+    id: 'plan-clock-colon',
+    nutrition_plan: clockDiet,
+  })
+  const clockMeals = clockSnap.items.filter((item) => item.type === 'meal')
+  const breakfast = clockMeals.find((item) => item.type === 'meal' && item.title === 'Breakfast')
+  assert(
+    'clock colons stay in the meal time, not the food text',
+    Boolean(
+      breakfast &&
+        breakfast.type === 'meal' &&
+        /eggs/i.test(breakfast.foods) &&
+        !/^30/.test(breakfast.foods.trim()) &&
+        /08:30/.test(breakfast.mealTime ?? '')
+    )
+  )
+  assert(
+    'before-bed clock header keeps the milk',
+    clockMeals.some(
+      (item) => item.type === 'meal' && /before bed/i.test(item.title) && /milk/i.test(item.foods)
+    )
+  )
+}
+
+{
+  const flexibleDiet = `Day 6 (Saturday)
+Breakfast, around 10:45:
+Poha and curd
+Snack after college
+Banana and chana
+Snack, between lunch and dinner: fruit and peanuts
+Portable lunch at 14:15: chicken rice
+Dinner after work at 22:00: fish and roti
+Cricket practice meal at 12:00: milk and banana
+Breakfast 08:00–08:30: eggs
+Lunch 01:00, packed for work: rotis and dal`
+  const flexibleSnap = buildTrackerSnapshot({
+    ...planV1,
+    id: 'plan-flexible-headers',
+    nutrition_plan: flexibleDiet,
+  })
+  const flexible = flexibleSnap.items.filter((item) => item.type === 'meal')
+  const titles = flexible.map((item) => (item.type === 'meal' ? item.title : '')).join('|')
+  assert(`flexible meal headers split the day (${titles})`, flexible.length >= 8)
+  assert(
+    'around-comma breakfast is not one Meals card',
+    flexible.some((item) => item.type === 'meal' && /breakfast/i.test(item.title) && /poha/i.test(item.foods)) &&
+      !flexible.some((item) => item.type === 'meal' && item.title === 'Meals')
+  )
+  assert(
+    'snack after college stays a snack',
+    flexible.some((item) => item.type === 'meal' && /snack/i.test(item.title) && /banana/i.test(item.foods))
+  )
+  assert(
+    'portable lunch keeps the food after the clock',
+    flexible.some(
+      (item) => item.type === 'meal' && /lunch/i.test(item.title) && /chicken/i.test(item.foods) && !/^15/.test(item.foods.trim())
+    )
+  )
+  assert(
+    'dinner after work is its own meal',
+    flexible.some((item) => item.type === 'meal' && /dinner/i.test(item.title) && /fish/i.test(item.foods))
+  )
+  assert(
+    'practice meal keeps its own name',
+    flexible.some(
+      (item) => item.type === 'meal' && /cricket practice meal/i.test(item.title) && /milk/i.test(item.foods)
+    )
+  )
+  const workoutMealSnap = buildTrackerSnapshot({
+    ...planV1,
+    id: 'plan-pre-workout-meal',
+    nutrition_plan: `Pre workout meal at 17:30: oats and milk
+Snack between breakfast and lunch
+Fruit and curd`,
+  })
+  const workoutMeals = workoutMealSnap.items.filter((item) => item.type === 'meal')
+  assert(
+    'pre workout meal and snack between meals stay separate',
+    workoutMeals.some((item) => item.type === 'meal' && /pre workout meal/i.test(item.title) && /oats/i.test(item.foods)) &&
+      workoutMeals.some((item) => item.type === 'meal' && /snack/i.test(item.title) && /fruit/i.test(item.foods))
+  )
+  assert(
+    'clock-range breakfast and packed lunch both parse',
+    flexible.some((item) => item.type === 'meal' && /breakfast/i.test(item.title) && /eggs/i.test(item.foods)) &&
+      flexible.some((item) => item.type === 'meal' && /lunch/i.test(item.title) && /rotis/i.test(item.foods))
+  )
+}
+
+{
+  const noneSnack = buildTrackerSnapshot({
+    ...planV1,
+    id: 'plan-none-snack',
+    nutrition_plan: `Breakfast
+Oats
+Snack
+None
+Dinner
+Dal and rice`,
+  })
+  const noneMeals = noneSnack.items.filter((item) => item.type === 'meal')
+  assert(
+    'a snack marked None is not a tracker card',
+    noneMeals.length === 2 && !noneMeals.some((item) => item.type === 'meal' && /snack/i.test(item.title))
+  )
+}
+
+assert('glued pm bedtime parses', sleepHoursFromBedAndWake('11:45pm', '7:00am') === 7.5)
+assert('missing AM/PM reads 11 to 7 as a night', sleepHoursFromBedAndWake('11:00', '7:00') === 8)
+assert('9:30 to 5:30 is a night, not 20 hours', sleepHoursFromBedAndWake('9:30', '5:30') === 8)
+assert('explicit day sleep stays a day sleep', sleepHoursFromBedAndWake('8:00 AM', '4:00 PM') === 8)
+assert('spaced clock times parse', sleepHoursFromBedAndWake('03 48 am', '10 40 am') === 7)
+assert('dotted morning time parses', sleepHoursFromBedAndWake('11.50pm', '6.45am') === 7)
+assert(
+  'stale 19.5 hour log is repaired from the times',
+  withDerivedSleepHours({ bedtime: '12:30Am', wakeTime: '8:00', hours: 19.5 })?.hours === 7.5
+)
+assert(
+  'changing sleep times recalculates hours',
+  mergeCompletion(
+    { sleep: { bedtime: '11:00 PM', wakeTime: '7:00 AM', hours: 8 } },
+    { sleep: { bedtime: '12:30 AM', wakeTime: '8:00 AM' } }
+  ).sleep?.hours === 7.5
+)
 
 // Regression: Clients with a delivered active plan must see their workout immediately on delivery day
 // even when checkin_schedule_started_at is next midnight IST (Day 0).

@@ -23,10 +23,10 @@ import type {
   WorkoutPhaseBlock,
 } from './types'
 import { DEFAULT_WARMUP_EXERCISES, withTrackingMeta } from './exercise-utils'
-import { withDerivedSleepHours } from './sleep-duration'
+import { sleepHoursFromBedAndWake, withDerivedSleepHours } from './sleep-duration'
 
 /** Bump when parser output shape/names change so today's tracker rebuilds without a manual tap. */
-export const TRACKER_PARSER_VERSION = 25
+export const TRACKER_PARSER_VERSION = 26
 
 const CARDIO_MOVEMENT =
   /\b(walk|walking|jog|jogging|run|running|bike|bicycle|cycling|cycle|row|rowing|elliptical|stair|cardio|liss|hiit|incline)\b/i
@@ -82,7 +82,7 @@ function parseMealMacros(text: string): { macros: MealMacros; cleaned: string } 
   }
 
   cleaned = cleaned
-    .replace(/\(P:\s*\d+g\s*\|\s*C:\s*\d+g\s*\|\s*F:\s*\d+g\s*\|\s*~?\d+\s*kcal\)/gi, '')
+    .replace(/\(P:\s*\d+\s*g\s*\|\s*C:\s*\d+\s*g\s*\|\s*F:\s*\d+\s*g\s*\|\s*~?\s*\d+\s*kcal\)/gi, '')
     .replace(/(?:~|≈)?\d{2,4}\s*(?:kcal|calories?)/gi, '')
     .replace(/(?:P|Protein)[:\s]+\d+\s*g/gi, '')
     .replace(/(?:C|Carbs?)[:\s]+\d+\s*g/gi, '')
@@ -194,8 +194,11 @@ const MEAL_NUMBERED_LINE = new RegExp(
   'i'
 )
 
+const CLOCK_TIME_FLEX = String.raw`(?:\d{1,2}[:.]\d{2}\s*(?:[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?)`
+const CLOCK_RANGE_FLEX = String.raw`${CLOCK_TIME_FLEX}(?:\s*[–—-]\s*${CLOCK_TIME_FLEX})?`
+
 const MEAL_TIME_FIRST_LINE = new RegExp(
-  `^(${CLOCK_RANGE_STRICT})(?:\\s*[–—:\\-]\\s+|\\s+)(.+?)\\s*$`,
+  `^(${CLOCK_RANGE_FLEX})(?:\\s*[–—:\\-]\\s+|\\s+)(.+?)\\s*$`,
   'i'
 )
 
@@ -236,10 +239,60 @@ function looksLikeMealTime(value: string | undefined): boolean {
   return new RegExp(`^${CLOCK_RANGE}\\b`, 'i').test(text)
 }
 
-/** Breakfast / Meal 1 / 9:00 AM – Lunch headers used in coach-typed plans. */
-function matchMealHeader(raw: string): { name: string; mealTime?: string } | null {
+const MEAL_LEAD = new RegExp(
+  `^(?:([A-Za-z][A-Za-z-]*)\\s+){0,4}?(${MEAL_NAME_PATTERN})\\b(.*)$`,
+  'i'
+)
+
+const MEAL_TIMING_START =
+  /^(?:around|at|@|approximately|approx\.?|after|before|during|between)\b|^\d{1,2}(?:[:.]\d{2})?|^\(/i
+
+function separatorColonIndex(text: string): number {
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== ':') continue
+    const prev = text[i - 1] ?? ''
+    const next = text[i + 1] ?? ''
+    if (/\d/.test(prev) && /\d/.test(next)) continue
+    return i
+  }
+  return -1
+}
+
+function cleanMealContext(context: string): string {
+  return context
+    .replace(/^[^A-Za-z0-9(]+/, '')
+    .replace(/[()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function mealTimeFromContext(context: string): string | undefined {
+  const text = cleanMealContext(context)
+  return text || undefined
+}
+
+function looksLikeMealContext(context: string): boolean {
+  const text = cleanMealContext(context)
+  if (!text) return true
+  return MEAL_TIMING_START.test(text)
+}
+
+function isEmptyMealFood(foods: string): boolean {
+  return /^(?:none|no snacks?|nil|n\/a|-+|—)\.?$/i.test(foods.replace(/\s+/g, ' ').trim())
+}
+
+/**
+ * Meal line used in coach plans. The meal name must come first, so
+ * "Snack between breakfast and lunch" stays a snack and "Fruit after lunch"
+ * stays food. Clock minutes stay in the time, not in the food text.
+ */
+function matchMealLine(
+  raw: string,
+  allowTimeFirst = true
+): { name: string; mealTime?: string; foods?: string } | null {
   const trimmed = normalizeMealLine(raw)
   if (!trimmed || DAY_HEADER_LINE.test(trimmed) || NON_MEAL_HEADER.test(trimmed)) return null
+  if (isWorkoutOnlyLabel(trimmed)) return null
 
   const numbered = trimmed.match(MEAL_NUMBERED_LINE)
   if (numbered) {
@@ -251,39 +304,47 @@ function matchMealHeader(raw: string): { name: string; mealTime?: string } | nul
     }
   }
 
-  // "Breakfast, 10:00" and "Breakfast 09:00" — clock after the meal name.
-  const nameThenClock = trimmed.match(
-    new RegExp(`^(${MEAL_NAME_PATTERN})\\s*(?:,\\s*|\\s+)(${CLOCK_RANGE})\\s*$`, 'i')
-  )
-  if (nameThenClock && !isWorkoutOnlyLabel(trimmed)) {
-    return {
-      name: nameThenClock[1]!,
-      mealTime: nameThenClock[2]!.replace(/\s+/g, ' ').trim(),
+  if (allowTimeFirst) {
+    const timeFirst = trimmed.match(MEAL_TIME_FIRST_LINE)
+    if (timeFirst) {
+      const rest = timeFirst[2]!.trim()
+      if (isWorkoutOnlyLabel(rest)) return null
+      const inner = matchMealLine(rest, false)
+      if (!inner) return null
+      return {
+        name: inner.name,
+        mealTime: inner.mealTime ?? timeFirst[1]!.replace(/\s+/g, ' ').trim(),
+        foods: inner.foods,
+      }
     }
   }
 
-  const timeFirst = trimmed.match(MEAL_TIME_FIRST_LINE)
-  if (timeFirst) {
-    const rest = timeFirst[2]!.trim()
-    // Require the meal name at the start of the remainder — never pull "meal"
-    // out of "…from the family meal."
-    const leadingName = extractLeadingMealName(rest)
-    if (isWorkoutOnlyLabel(rest) || !leadingName) return null
-    if (isAmbiguousMealLabel(leadingName, rest)) return null
-    return {
-      name: leadingName,
-      mealTime: timeFirst[1]!.replace(/\s+/g, ' ').trim(),
-    }
+  const lead = trimmed.match(MEAL_LEAD)
+  if (!lead || lead.index == null) return null
+  const nameAt = trimmed.toLowerCase().indexOf(lead[2]!.toLowerCase())
+  const prefix = nameAt > 0 ? trimmed.slice(0, nameAt).trim() : ''
+  if (prefix && /\b(?:after|before|between|during|and|not|never|avoid|skip)\b/i.test(prefix)) return null
+  if (prefix && new RegExp(`\\b(?:${MEAL_NAME_PATTERN})\\b`, 'i').test(prefix)) return null
+  if (prefix.split(/\s+/).length > 3) return null
+
+  const baseName = lead[2]!
+  if (isAmbiguousMealLabel(baseName, trimmed)) return null
+  const rest = lead[3] ?? ''
+  const colon = separatorColonIndex(rest)
+  const context = (colon >= 0 ? rest.slice(0, colon) : rest).trim()
+  const foods = colon >= 0 ? rest.slice(colon + 1).trim() : ''
+  const addonOnly = /^\+\s*[A-Za-z]/.test(context)
+  if (!looksLikeMealContext(context) && !addonOnly) return null
+  if (colon < 0) {
+    if (trimmed.length > 64 || /[.!?]/.test(trimmed)) return null
+    if (!looksLikeMealContext(rest) && !/^\+\s*[A-Za-z]/.test(rest.trim())) return null
   }
 
-  const match = trimmed.match(MEAL_HEADER_LINE)
-  if (!match) return null
-  if (isWorkoutOnlyLabel(trimmed)) return null
-  if (isAmbiguousMealLabel(match[1]!, trimmed)) return null
-  const dashTime = match[3]?.trim()
-  if (dashTime && !looksLikeMealTime(dashTime)) return null
-  const mealTime = (match[2] ?? dashTime ?? match[4] ?? match[5])?.trim()
-  return { name: match[1]!, mealTime }
+  return {
+    name: prefix ? `${prefix} ${baseName}` : baseName,
+    mealTime: looksLikeMealContext(context) ? mealTimeFromContext(context) : undefined,
+    foods: foods || undefined,
+  }
 }
 
 function resolveMealPeriod(name: string): TrackerPeriod {
@@ -376,7 +437,10 @@ export function parseMealsInDay(
   const flush = () => {
     if (!current) return
     const foods = current.lines.join('\n').trim()
-    if (!foods) return
+    if (!foods || isEmptyMealFood(foods)) {
+      current = null
+      return
+    }
     meals.push({
       id: mealId(current.name),
       type: 'meal',
@@ -403,38 +467,18 @@ export function parseMealsInDay(
     ) {
       continue
     }
-    const header = matchMealHeader(trimmed) ?? matchMealHeader(line)
-    if (header) {
+    const matched = matchMealLine(trimmed) ?? matchMealLine(line)
+    if (matched) {
       flush()
-      current = {
-        name: header.name,
-        mealTime: header.mealTime,
-        lines: [],
+      if (matched.foods && isEmptyMealFood(matched.foods)) {
+        current = null
+        continue
       }
-      continue
-    }
-    const inline = trimmed.match(MEAL_INLINE_LINE)
-    if (inline && !isAmbiguousMealLabel(inline[1]!, trimmed)) {
-      flush()
-      const foods = (inline[5] ?? '').trim()
-      meals.push(
-        enrichMeal(
-          {
-            id: mealId(inline[1]!),
-            type: 'meal',
-            period: resolveMealPeriod(inline[1]!),
-            icon: '🥗',
-            title: capitalizeLabel(inline[1]!),
-            foods,
-            mealTime: (inline[2] ?? inline[3] ?? inline[4])?.trim(),
-            dietDay: dayKey === 'default' ? undefined : dayKey,
-            dietDayLabel: dayKey === 'default' ? undefined : dayLabel,
-            sortOrder: meals.length,
-          },
-          foods
-        )
-      )
-      current = null
+      current = {
+        name: matched.name,
+        mealTime: matched.mealTime,
+        lines: matched.foods ? [matched.foods] : [],
+      }
       continue
     }
     if (current) current.lines.push(line)
@@ -2088,7 +2132,11 @@ export function mergeCompletion(previous: TrackerCompletion, next: TrackerComple
         ;(out as Record<string, unknown>)[key] = value
       }
     }
-    return withDerivedSleepHours(out)
+    const merged = withDerivedSleepHours(out) ?? out
+    const timesChanged = nextSleep.bedtime !== undefined || nextSleep.wakeTime !== undefined
+    if (!timesChanged) return merged
+    const derived = sleepHoursFromBedAndWake(merged.bedtime, merged.wakeTime)
+    return derived != null ? { ...merged, hours: derived } : merged
   }
 
   return {

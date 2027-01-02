@@ -5,11 +5,16 @@ import { WearableConnect } from '@/components/tracker/WearableConnect'
 import {
   ChipSelector,
   ProgressBar,
+  trackerInputStyle,
   trackerSurfaceInset,
 } from '@/components/tracker/TrackerPrimitives'
 import { clientColors as colors, spacing } from '@/lib/design-tokens'
 import { qualityLabelToScore } from '@/lib/daily-tracker/display'
-import { sleepHoursFromBedAndWake } from '@/lib/daily-tracker/sleep-duration'
+import {
+  clockInputValue,
+  sleepHoursFromBedAndWake,
+  withDerivedSleepHours,
+} from '@/lib/daily-tracker/sleep-duration'
 import type {
   SleepQualityLabel,
   TrackerCompletion,
@@ -39,19 +44,25 @@ type Props = {
 }
 
 export function SleepModule({ sleep, completion, sleepScore, saving, onPatch }: Props) {
-  const data = completion.sleep ?? {}
+  const data = withDerivedSleepHours(completion.sleep) ?? {}
   const goal = sleep.targetHours ?? 8
   const percent = sleepScore
 
   const patch = (next: Partial<typeof data>) => {
     const merged = { ...data, ...next }
-    const derived =
-      merged.hours == null
+    const timesChanged = next.bedtime !== undefined || next.wakeTime !== undefined
+    const derived = timesChanged
+      ? sleepHoursFromBedAndWake(merged.bedtime, merged.wakeTime)
+      : merged.hours == null
         ? sleepHoursFromBedAndWake(merged.bedtime, merged.wakeTime)
         : null
     void onPatch({
       sleep: derived != null ? { ...next, hours: derived } : next,
     })
+  }
+
+  const commitTime = (field: 'bedtime' | 'wakeTime', raw: string) => {
+    patch({ [field]: raw.trim() })
   }
 
   return (
@@ -83,9 +94,9 @@ export function SleepModule({ sleep, completion, sleepScore, saving, onPatch }: 
       </div>
 
       <p style={{ fontSize: 12, color: colors.textMuted, lineHeight: 1.45, marginBottom: spacing[3] }}>
-        Night shift is fine — log the sleep you just finished. If you slept across midnight (for
-        example 8:00 AM to 4:00 PM, or 10:00 PM to 6:00 AM), enter both times and we&apos;ll count
-        the hours automatically.
+        Night shift is fine. Log the sleep you just finished. You can type 11:45pm, 11:45 PM,
+        03 48 am, or 23:45. If you leave out AM or PM, 11:00 to 7:00 is counted as a night sleep.
+        For day sleep, add AM or PM, like 8:00 AM to 4:00 PM.
       </p>
 
       <label style={{ display: 'block', marginBottom: spacing[3] }}>
@@ -95,7 +106,14 @@ export function SleepModule({ sleep, completion, sleepScore, saving, onPatch }: 
             aria-label="Bed time"
             placeholder={sleep.targetBedtime ?? '10:30 PM'}
             value={data.bedtime ?? ''}
-            onCommit={(bedtime) => patch({ bedtime })}
+            onCommit={(bedtime) => commitTime('bedtime', bedtime)}
+          />
+          <input
+            type="time"
+            aria-label="Bed time picker"
+            value={clockInputValue(data.bedtime, data.wakeTime, 'bed')}
+            onChange={(e) => commitTime('bedtime', e.target.value)}
+            style={{ ...trackerInputStyle, marginTop: 8 }}
           />
         </div>
       </label>
@@ -107,7 +125,14 @@ export function SleepModule({ sleep, completion, sleepScore, saving, onPatch }: 
             aria-label="Wake time"
             placeholder="7:00 AM"
             value={data.wakeTime ?? ''}
-            onCommit={(wakeTime) => patch({ wakeTime })}
+            onCommit={(wakeTime) => commitTime('wakeTime', wakeTime)}
+          />
+          <input
+            type="time"
+            aria-label="Wake time picker"
+            value={clockInputValue(data.wakeTime, data.bedtime, 'wake')}
+            onChange={(e) => commitTime('wakeTime', e.target.value)}
+            style={{ ...trackerInputStyle, marginTop: 8 }}
           />
         </div>
       </label>
